@@ -134,15 +134,51 @@ struct InspectorView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
             InspectorSection("Style") {
+                titleRow("Font", icon: "textformat") {
+                    FontPicker(selection: track.style.fontName ?? "") { family in
+                        model.setCaptionStyle { $0.fontName = family.isEmpty ? nil : family }
+                    }
+                    .frame(width: 150)
+                }
+                titleRow("Weight", icon: "bold") {
+                    Segments(options: ["Regular", "Bold"], selected: track.style.isBold ? 1 : 0) { i in
+                        model.setCaptionStyle { $0.bold = i == 1 ? nil : false }
+                    }
+                    .frame(width: 150)
+                }
                 ParamRow(icon: .symbol("textformat.size"), label: "Size", value: track.style.size, range: CaptionStyle.sizeRange,
+                         logarithmic: true,
                          format: { "\(Int($0.rounded()))" },
-                         onEditing: { if !$0 { model.commitLive() } },
+                         onEditing: done,
                          onChange: { v in model.setCaptionStyle(live: true) { $0.size = v.rounded() } })
+                ParamRow(icon: .symbol("arrow.left.and.right.text.vertical"), label: "Tracking", value: track.style.tracking ?? 0,
+                         range: CaptionStyle.trackingRange, step: 0.5,
+                         format: { v in
+                             let r = (v * 10).rounded() / 10
+                             return r == r.rounded() ? "\(Int(r))%" : String(format: "%.1f%%", r)
+                         },
+                         onEditing: done,
+                         onChange: { v in
+                             let r = (v * 10).rounded() / 10
+                             model.setCaptionStyle(live: true) { $0.tracking = r == 0 ? nil : r }
+                         })
                 ParamRow(icon: .symbol("arrow.up.and.down"), label: "Position", value: track.style.y * 100, range: 10...95,
                          format: { "\(Int($0.rounded()))%" },
-                         onEditing: { if !$0 { model.commitLive() } },
+                         onEditing: done,
                          onChange: { v in model.setCaptionStyle(live: true) { $0.y = (v / 100 * 1000).rounded() / 1000 } })
+                ParamRow(icon: .symbol("arrow.left.and.right"), label: "Across", value: track.style.across * 100, range: 0...100,
+                         format: { "\(Int($0.rounded()))%" },
+                         onEditing: done,
+                         onChange: { v in model.setCaptionStyle(live: true) { $0.x = v.rounded() == (CaptionStyle.restingAcross($0.alignment) * 100).rounded() ? nil : v.rounded() / 100 } })
+                    .help("Where the captions sit across the frame: the middle of centred captions, the edge of left or right ones")
+                titleRow("Align", icon: "text.aligncenter") {
+                    Segments(options: ["Left", "Center", "Right"], selected: CaptionAlign.allCases.firstIndex(of: track.style.alignment) ?? 1) { i in
+                        model.setCaptionStyle { $0.align = i == 1 ? nil : CaptionAlign.allCases[i] }
+                    }
+                    .frame(width: 150)
+                }
                 captionColorRow("Text", icon: "textformat", on: nil, color: track.style.textColor) { s, c in s.textColor = c }
                 captionColorRow("Word highlight", icon: "highlighter", on: track.style.highlight, color: track.style.highlightColor,
                                 toggle: { $0.highlight.toggle() }) { s, c in s.highlightColor = c }
@@ -158,6 +194,72 @@ struct InspectorView: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.textDim)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            captionShadowSection(track.style, done: done)
+            InspectorSection("Lines", collapsedByDefault: true, marked: track.style.lineChars != nil || track.style.lineHeight != nil) {
+                // All the way down is automatic: lines as wide as the frame allows, at the font's own height.
+                ParamRow(icon: .symbol("text.justify.left"), label: "Longest", value: Double(track.style.lineChars ?? 3), range: 3...60,
+                         format: { $0.rounded() < 4 ? "Auto" : "\(Int($0.rounded()))" },
+                         onEditing: done,
+                         onChange: { v in model.setCaptionStyle(live: true) { $0.lineChars = v.rounded() < 4 ? nil : Int(v.rounded()) } })
+                    .help("The most letters on a line. Auto fills the frame's width.")
+                ParamRow(icon: .symbol("arrow.up.and.down.text.horizontal"), label: "Height", value: (track.style.lineHeight ?? 0.49) * 100, range: 49...200,
+                         format: { $0.rounded() < 50 ? "Auto" : "\(Int($0.rounded()))%" },
+                         onEditing: done,
+                         onChange: { v in model.setCaptionStyle(live: true) { $0.lineHeight = v.rounded() < 50 ? nil : v.rounded() / 100 } })
+                    .help("From one line to the next, as a share of the type's size. Auto is the font's own.")
+            }
+            InspectorSection("Timing", collapsedByDefault: true,
+                             marked: track.style.reveals || track.style.phraseChars != nil || track.style.phraseSeconds != nil || track.style.stays > 0) {
+                titleRow("Words", icon: "text.word.spacing") {
+                    Segments(options: ["Together", "As said"], selected: track.style.reveals ? 1 : 0) { i in
+                        model.setCaptionStyle { $0.reveal = i == 1 ? true : nil }
+                    }
+                    .frame(width: 150)
+                }
+                ParamRow(icon: .symbol("character.cursor.ibeam"), label: "Length", value: Double(track.style.maxChars), range: 8...80,
+                         format: { "\(Int($0.rounded()))" },
+                         onEditing: done,
+                         onChange: { v in model.setCaptionStyle(live: true) { $0.phraseChars = Int(v.rounded()) == 26 ? nil : Int(v.rounded()) } })
+                    .help("The most letters in one caption")
+                ParamRow(icon: .symbol("timer"), label: "Longest", value: track.style.maxSeconds, range: 0.5...8, step: 0.1,
+                         format: { String(format: "%.1f s", $0) },
+                         onEditing: done,
+                         onChange: { v in
+                             let r = (v * 10).rounded() / 10
+                             model.setCaptionStyle(live: true) { $0.phraseSeconds = r == 2.6 ? nil : r }
+                         })
+                    .help("The longest one caption's words run")
+                ParamRow(icon: .symbol("hourglass"), label: "Hold", value: track.style.stays, range: 0...5, step: 0.1,
+                         format: { $0 < 0.05 ? "Off" : String(format: "%.1f s", $0) },
+                         onEditing: done,
+                         onChange: { v in
+                             let r = (v * 10).rounded() / 10
+                             model.setCaptionStyle(live: true) { $0.linger = r == 0 ? nil : r }
+                         })
+                    .help("How long a caption stays after its last word, until the next one starts")
+            }
+        }
+    }
+
+    /// The captions' drop shadow, as a title's: on or off with its eye. Folded until it's used.
+    @ViewBuilder private func captionShadowSection(_ style: CaptionStyle, done: @escaping (Bool) -> Void) -> some View {
+        let sh = style.shadow ?? TextShadow(on: false)
+        InspectorSection("Shadow", collapsedByDefault: true, marked: style.showsShadow,
+                         accessory: AnyView(CaptionEye(on: sh.on) {
+                             model.setCaptionStyle { s in
+                                 var v = s.shadow ?? TextShadow(on: false)
+                                 v.on.toggle()
+                                 s.shadow = v
+                             }
+                         })) {
+            shadowRows(sh, done: done) { body in
+                model.setCaptionStyle(live: true) { s in
+                    var v = s.shadow ?? TextShadow()
+                    v.on = true
+                    body(&v)
+                    s.shadow = v
                 }
             }
         }
@@ -1242,24 +1344,30 @@ struct InspectorView: View {
                                  }
                              }
                          })) {
-            Group {
-                titleColorRow("Color", icon: "paintpalette", color: sh.color, dim: !sh.on) { col in set { $0.color = col } }
-                ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Opacity", value: sh.opacity * 100, range: 0...100,
-                         format: { "\(Int($0.rounded()))%" }, onEditing: done,
-                         onChange: { v in set { $0.opacity = v.rounded() / 100 } })
-                ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: sh.blur, range: 0...60,
-                         format: { "\(Int($0.rounded()))" }, onEditing: done,
-                         onChange: { v in set { $0.blur = v.rounded() } })
-                ParamRow(icon: .symbol("arrow.down"), label: "Distance", value: sh.distance, range: 0...60,
-                         format: { "\(Int($0.rounded()))" }, onEditing: done,
-                         onChange: { v in set { $0.distance = v.rounded() } })
-                ParamRow(icon: .symbol("angle"), label: "Angle", value: sh.angle ?? 180, range: 0...360,
-                         format: { "\(Int($0.rounded()))°" }, onEditing: done,
-                         onChange: { v in set { $0.angle = v.rounded() == 180 ? nil : v.rounded() } })
-                    .help("Which way the shadow falls: 0° up, 90° right, 180° down")
-            }
-            .opacity(sh.on ? 1 : 0.5)
+            shadowRows(sh, done: done, set: set)
         }
+    }
+
+    /// A drop shadow's rows, for a title or the captions: its colour, how strong, how soft, how far and which way.
+    private func shadowRows(_ sh: TextShadow, done: @escaping (Bool) -> Void,
+                            set: @escaping (@escaping (inout TextShadow) -> Void) -> Void) -> some View {
+        Group {
+            titleColorRow("Color", icon: "paintpalette", color: sh.color, dim: !sh.on) { col in set { $0.color = col } }
+            ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Opacity", value: sh.opacity * 100, range: 0...100,
+                     format: { "\(Int($0.rounded()))%" }, onEditing: done,
+                     onChange: { v in set { $0.opacity = v.rounded() / 100 } })
+            ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: sh.blur, range: 0...60,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in set { $0.blur = v.rounded() } })
+            ParamRow(icon: .symbol("arrow.down"), label: "Distance", value: sh.distance, range: 0...60,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in set { $0.distance = v.rounded() } })
+            ParamRow(icon: .symbol("angle"), label: "Angle", value: sh.angle ?? 180, range: 0...360,
+                     format: { "\(Int($0.rounded()))°" }, onEditing: done,
+                     onChange: { v in set { $0.angle = v.rounded() == 180 ? nil : v.rounded() } })
+                .help("Which way the shadow falls: 0° up, 90° right, 180° down")
+        }
+        .opacity(sh.on ? 1 : 0.5)
     }
 
     /// A row in a title's sections: icon, name, then its control on the right.

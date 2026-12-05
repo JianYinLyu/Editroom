@@ -288,7 +288,13 @@ final class MediaStore: ObservableObject {
     func soundURL(_ id: UUID) -> URL? { runtimes[id]?.audioTrack != nil ? runtimes[id]?.asset.url : nil }
 
     /// What's said in a library item, if it's been heard yet.
-    func transcript(_ id: UUID) -> Transcript? { soundURL(id).flatMap { Transcripts.shared.transcript(for: $0) } }
+    func transcript(_ id: UUID) -> Transcript? {
+        if let given = transcriptOverride?(id) { return given }
+        return soundURL(id).flatMap { Transcripts.shared.transcript(for: $0) }
+    }
+
+    /// What a file says, given instead of heard: the self-test's captions, without speech recognition.
+    var transcriptOverride: ((UUID) -> Transcript?)?
 
     func forget(_ id: UUID) {
         runtimes[id] = nil

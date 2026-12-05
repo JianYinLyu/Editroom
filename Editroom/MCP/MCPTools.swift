@@ -91,12 +91,33 @@ enum MCPTools {
                   "around": num("The speed before and after (default 1)."),
                   "remove": ["type": "boolean", "description": "Take the clip's ramp away (its speed stays)."]],
                  required: ["clip_id"]),
-            tool("set_captions", "Set captions", "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, every clip of people talking is captioned (sound from video files and voiceover tracks, not music). Also sets the captions' style, and with edit fixes captions: a misheard word, a name spelled right, or a caption taken out. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions.",
+            tool("set_captions", "Set captions", "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, every clip of people talking is captioned (sound from video files and voiceover tracks, not music). Also sets the look every caption shares (font, size, colors, shadow, where they sit, how lines break, how long a caption runs), and with edit fixes captions: a misheard word, a name spelled right, or a caption taken out. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions.",
                  ["clip_ids": ["type": "array", "items": ["type": "string"], "description": "Clips whose speech to caption (or un-caption with remove)."],
                   "remove": ["type": "boolean", "description": "Take captions off instead."],
-                  "size": num("Text size, 28...140 (default 64)."),
+                  "size": num("Text size, 28...400, in points for a frame 1080 pixels on its shorter side (default 64)."),
                   "position": num("Where they sit, 0.1 (top) to 0.95 (bottom) of the frame (default 0.78)."),
                   "highlight": ["type": "boolean", "description": "Light up each word as it's said (default true)."],
+                  "font": str("A font family on this Mac, or \"system\" (the default)."),
+                  "bold": ["type": "boolean", "description": "Bold (default true)."],
+                  "tracking": num("Space between letters, as a percentage of the size, -50...100 (default 0)."),
+                  "color": str("The words' color, hex (default #FFFFFF)."),
+                  "highlight_color": str("The color of the word being said, hex."),
+                  "outline": ["type": "boolean", "description": "A dark edge around the letters (default true)."],
+                  "outline_color": str("Hex (default #000000)."),
+                  "shadow": ["type": "boolean", "description": "A drop shadow, on or off (default off)."],
+                  "shadow_color": str("Hex (default #000000; turns the shadow on)."),
+                  "shadow_opacity": num("0...1 (default 0.6; turns the shadow on)."),
+                  "shadow_blur": num("Softness, 0...60 in the size's points (default 14; turns the shadow on)."),
+                  "shadow_distance": num("How far it falls, 0...60 in the size's points (default 5; turns the shadow on)."),
+                  "shadow_angle": num("Which way it falls, degrees clockwise from straight up: 90 right, 180 down (default 180; turns the shadow on)."),
+                  "align": str("left, center (default) or right."),
+                  "x": num("Where they sit across the frame, 0 (left) to 1 (right): the middle of centered captions, the edge of left or right ones (default 0.5, or 0.07 for left and 0.93 for right)."),
+                  "line_chars": num("The most letters on a line, 4...60; 0 for automatic (as wide as the frame allows)."),
+                  "line_height": num("From one line to the next, as a multiple of the size, 0.5...2; 0 for the font's own."),
+                  "reveal": ["type": "boolean", "description": "Each word appears as it's said, instead of the whole caption at once (default false)."],
+                  "caption_chars": num("The most letters in one caption, 8...80 (default 26)."),
+                  "caption_seconds": num("The longest one caption's words run, 0.5...8 (default 2.6)."),
+                  "hold": num("Seconds a caption stays after its last word, until the next one starts, 0...5 (default 0)."),
                   "hidden": ["type": "boolean", "description": "Hide or show the caption track (hidden captions aren't exported)."],
                   "edit": ["type": "array", "description": "Captions to change, each found by a timeline time inside it (as set_captions or get_project return them): the words it should say, or \"\" to take it out. The caption keeps its time.",
                            "items": ["type": "object", "properties": ["at": ["type": "number", "description": "Timeline seconds inside the caption."],
@@ -358,7 +379,6 @@ enum MCPTools {
             return json(clipsJSON(Array(ids), now()))
 
         case "set_captions":
-            func number(_ k: String) -> Double? { (args[k] as? Double) ?? (args[k] as? Int).map(Double.init) }
             let given = Set((args["clip_ids"] as? [String] ?? []).compactMap(UUID.init(uuidString:)))
             if !(args["clip_ids"] as? [String] ?? []).isEmpty, given.isEmpty { throw MCPToolError("clip_ids aren't clip ids from get_project.") }
             if args["remove"] as? Bool == true {
@@ -377,13 +397,15 @@ enum MCPTools {
             for c in p.clips where targets.contains(c.id) {
                 if let id = c.assetID, let url = model.media.soundURL(id) { _ = await Transcripts.shared.ready(url) }
             }
-            // Captions to fix, found on the captions as they'll be once these clips are captioned.
+            // Captions to fix, found on the captions as they'll be once these clips are captioned and look as asked.
+            let restyle = try captionStyleChange(args)
             var after = p
             after.addCaptions(targets)
+            if after.captions != nil { restyle(&after.captions!.style) }
             let shown = CaptionLayout.blocks(after) { model.media.transcript($0.id) }
             var fixes: [(CaptionBlock, String)] = []
             for e in args["edit"] as? [[String: Any]] ?? [] {
-                guard let at = (e["at"] as? Double) ?? (e["at"] as? Int).map(Double.init), let text = e["text"] as? String else {
+                guard let at = double(e["at"]), let text = e["text"] as? String else {
                     throw MCPToolError("Each edit needs at (timeline seconds) and text.")
                 }
                 let near = shown.first { at >= $0.start && at < $0.end }
@@ -393,14 +415,10 @@ enum MCPTools {
                 guard let b = near else { throw MCPToolError("No caption at \(String(format: "%.2f", at))s.") }
                 fixes.append((b, text))
             }
-            let size = number("size").map { $0.clamped(to: CaptionStyle.sizeRange) }
-            let position = number("position").map { $0.clamped(to: 0.1...0.95) }
-            let highlight = args["highlight"] as? Bool, hidden = args["hidden"] as? Bool
+            let hidden = args["hidden"] as? Bool
             try await perform([.change(targets.first, "Captions") { proj in
                 proj.addCaptions(targets)
-                if let size { proj.captions?.style.size = size }
-                if let position { proj.captions?.style.y = position }
-                if let highlight { proj.captions?.style.highlight = highlight }
+                if proj.captions != nil { restyle(&proj.captions!.style) }
                 if let hidden { proj.captions?.hidden = hidden }
                 for (b, text) in fixes { proj.setCaptionText(b, to: text) }
             }], model, who, draft)
@@ -893,8 +911,10 @@ enum MCPTools {
             "markers": p.markerList.map { ["id": $0.id.uuidString, "time": round3($0.time), "name": $0.name, "color": $0.tint.rawValue] },
             "in_out": p.playRange.map { ["in": round3($0.start), "out": round3($0.end)] } ?? NSNull(),
             "captions": p.captions.map { c in
-                ["hidden": c.hidden, "size": c.style.size, "position": c.style.y, "highlight": c.style.highlight,
-                 "clip_ids": p.captionedClips.map(\.id.uuidString)] as [String: Any]
+                var d = captionStyleJSON(c.style)
+                d["hidden"] = c.hidden
+                d["clip_ids"] = p.captionedClips.map(\.id.uuidString)
+                return d
             } ?? NSNull(),
         ]
     }
@@ -903,10 +923,81 @@ enum MCPTools {
     @MainActor private static func captionsJSON(_ p: Project, _ model: EditorModel) -> Any {
         guard let track = p.captions else { return NSNull() }
         let blocks = CaptionLayout.blocks(p) { model.media.transcript($0.id) }
-        return ["hidden": track.hidden, "size": track.style.size, "position": track.style.y, "highlight": track.style.highlight,
-                "clip_ids": p.captionedClips.map(\.id.uuidString),
-                "count": blocks.count,
-                "captions": blocks.prefix(60).map { ["start": round3($0.start), "end": round3($0.end), "text": $0.text] }] as [String: Any]
+        var out = captionStyleJSON(track.style)
+        out["hidden"] = track.hidden
+        out["clip_ids"] = p.captionedClips.map(\.id.uuidString)
+        out["count"] = blocks.count
+        out["captions"] = blocks.prefix(60).map { ["start": round3($0.start), "end": round3($0.end), "text": $0.text] }
+        return out
+    }
+
+    /// The look all captions share: what's always given, and the rest when it's set.
+    private static func captionStyleJSON(_ s: CaptionStyle) -> [String: Any] {
+        var d: [String: Any] = ["size": s.size, "position": s.y, "highlight": s.highlight, "color": hex(s.textColor),
+                                "highlight_color": hex(s.highlightColor), "outline": s.outline, "outline_color": hex(s.outlineColor)]
+        if let v = s.fontName, !v.isEmpty { d["font"] = v }
+        if s.bold == false { d["bold"] = false }
+        if let v = s.tracking { d["tracking"] = round3(v) }
+        if let sh = s.shadow {
+            d["shadow"] = ["on": sh.on, "color": hex(sh.color), "opacity": round3(sh.opacity), "blur": round3(sh.blur),
+                           "distance": round3(sh.distance), "angle": round3(sh.angle ?? 180)] as [String: Any]
+        }
+        if s.alignment != .center { d["align"] = s.alignment.rawValue }
+        if let v = s.x { d["x"] = round3(v) }
+        if let v = s.lineChars { d["line_chars"] = v }
+        if let v = s.lineHeight { d["line_height"] = round3(v) }
+        if s.reveals { d["reveal"] = true }
+        if let v = s.phraseChars { d["caption_chars"] = v }
+        if let v = s.phraseSeconds { d["caption_seconds"] = round3(v) }
+        if s.stays > 0 { d["hold"] = round3(s.stays) }
+        return d
+    }
+
+    /// set_captions' settings for the look all captions share, as one change to it.
+    private static func captionStyleChange(_ args: [String: Any]) throws -> (inout CaptionStyle) -> Void {
+        var steps: [(inout CaptionStyle) -> Void] = []
+        if let v = double(args["size"]) { steps.append { $0.size = v.clamped(to: CaptionStyle.sizeRange) } }
+        if let v = double(args["position"]) { steps.append { $0.y = v.clamped(to: 0.1...0.95) } }
+        if let v = args["highlight"] as? Bool { steps.append { $0.highlight = v } }
+        if let v = (args["font"] as? String)?.trimmingCharacters(in: .whitespaces) {
+            if !v.isEmpty, v.lowercased() != "system", !NSFontManager.shared.availableFontFamilies.contains(where: { $0.caseInsensitiveCompare(v) == .orderedSame }) {
+                throw MCPToolError("There's no font family called \(v) on this Mac.")
+            }
+            let family = NSFontManager.shared.availableFontFamilies.first { $0.caseInsensitiveCompare(v) == .orderedSame }
+            steps.append { $0.fontName = family }
+        }
+        if let v = args["bold"] as? Bool { steps.append { $0.bold = v ? nil : false } }
+        if let v = double(args["tracking"]) { steps.append { $0.tracking = v == 0 ? nil : v.clamped(to: CaptionStyle.trackingRange) } }
+        if let c = try colorArg(args["color"]) { steps.append { $0.textColor = c } }
+        if let c = try colorArg(args["highlight_color"]) { steps.append { $0.highlightColor = c } }
+        if let v = args["outline"] as? Bool { steps.append { $0.outline = v } }
+        if let c = try colorArg(args["outline_color"]) { steps.append { $0.outlineColor = c } }
+        let color = try colorArg(args["shadow_color"]), opacity = double(args["shadow_opacity"]), blur = double(args["shadow_blur"])
+        let distance = double(args["shadow_distance"]), angle = double(args["shadow_angle"]), on = args["shadow"] as? Bool
+        if on != nil || color != nil || opacity != nil || blur != nil || distance != nil || angle != nil {
+            steps.append { s in
+                var sh = s.shadow ?? TextShadow()
+                sh.on = on ?? true
+                if let color { sh.color = color }
+                if let opacity { sh.opacity = opacity.clamped(to: 0...1) }
+                if let blur { sh.blur = blur.clamped(to: 0...60) }
+                if let distance { sh.distance = distance.clamped(to: 0...60) }
+                if let angle { sh.angle = angle == 180 ? nil : angle.truncatingRemainder(dividingBy: 360) }
+                s.shadow = sh
+            }
+        }
+        if let v = args["align"] as? String {
+            guard let a = CaptionAlign(rawValue: v) else { throw MCPToolError("align is left, center or right.") }
+            steps.append { $0.align = a == .center ? nil : a }
+        }
+        if let v = double(args["x"]) { steps.append { $0.x = v == CaptionStyle.restingAcross($0.alignment) ? nil : v.clamped(to: 0...1) } }
+        if let v = double(args["line_chars"]) { steps.append { $0.lineChars = v < 1 ? nil : Int(v).clamped(to: 4...60) } }
+        if let v = double(args["line_height"]) { steps.append { $0.lineHeight = v <= 0 ? nil : v.clamped(to: 0.5...2) } }
+        if let v = args["reveal"] as? Bool { steps.append { $0.reveal = v ? true : nil } }
+        if let v = double(args["caption_chars"]) { steps.append { $0.phraseChars = Int(v).clamped(to: 8...80) } }
+        if let v = double(args["caption_seconds"]) { steps.append { $0.phraseSeconds = v.clamped(to: 0.5...8) } }
+        if let v = double(args["hold"]) { steps.append { $0.linger = v <= 0 ? nil : v.clamped(to: 0...5) } }
+        return { s in for step in steps { step(&s) } }
     }
 }
 
