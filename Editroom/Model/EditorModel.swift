@@ -997,6 +997,8 @@ final class EditorModel: ObservableObject {
         if gainsChanged {
             engine.audio.setTrackGains(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, Float(dbToLinear($0.gainDB))) }))
         }
+        // So does a drag on an equalizer (nothing is sent on when they're as they were).
+        engine.audio.setEqualizers(project: project)
         isDirty = true
         setNeedsRebuild()
         liveTimer?.invalidate()
@@ -1088,6 +1090,7 @@ final class EditorModel: ObservableObject {
         // Muting, soloing and track gain are heard at once, not after the rebuild.
         engine.audio.setAudible(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, project.isAudible($0)) }))
         engine.audio.setTrackGains(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, Float(dbToLinear($0.gainDB))) }))
+        engine.audio.setEqualizers(project: project)
         let valid = selection.intersection(Set(project.clips.map(\.id)))
         if valid != selection { selection = valid }
         isDirty = true
@@ -1198,6 +1201,14 @@ final class EditorModel: ObservableObject {
 
     /// The marker the timeline is showing its panel for.
     @Published var editingMarker: UUID?
+    /// The equalizer whose panel is open.
+    @Published var editingEQ: EqualizerTarget? {
+        didSet { if editingEQ != oldValue { engine.audio.watch(editingEQ) } }
+    }
+    /// The equalizer panel that last closed, and when (see `toggleEqualizerPanel`).
+    var equalizerClosed: (target: EqualizerTarget, at: Date)?
+    /// The panel about to open goes straight to the equalizer, past the list of effects.
+    var equalizerDirect = false
 
     /// Adds a marker at the playhead, or opens the one already there.
     func addMarker() {
@@ -2997,6 +3008,7 @@ final class EditorModel: ObservableObject {
     }
 
     func removeTrack(_ id: UUID) {
+        if editingEQ == .track(id) { editingEQ = nil }
         mutate { $0.removeTrack(id) }
     }
 

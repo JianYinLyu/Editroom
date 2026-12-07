@@ -153,10 +153,11 @@ final class Exporter: ObservableObject {
             let ceiling = Self.ceiling(settings)
             Task.detached(priority: .userInitiated) {
                 var gain = 0.0
-                var limit: Double?
+                // With an equalizer on, the limiter is always there (see `begin`).
+                var limit: Double? = mix.usesEqualizer ? ceiling : nil
                 if let first = LoudnessMeter.measure(mix) {
                     gain = min(target - first.lufs, 40)
-                    if first.truePeakDB + gain > ceiling {
+                    if first.truePeakDB + gain > ceiling || limit != nil {
                         limit = ceiling
                         // Where the loud moments carry much of the loudness, limiting them takes some off, and making that
                         // up gives the limiter more to do: a few rounds settle it (one, for most mixes).
@@ -204,6 +205,8 @@ final class Exporter: ObservableObject {
             state = .failed("There's no audio on the timeline.")
             return
         }
+        // An equalizer can lift peaks past full, so sound that goes through one always goes through the limiter too.
+        let limit = limit ?? (built.usesEqualizer ? Self.ceiling(settings) : nil)
         do {
             let job = try ExportJob(built: built, settings: settings, size: size, fps: project.fps, url: url, gainDB: gain, limitDB: limit)
             self.job = job
@@ -375,6 +378,8 @@ final class ExportJob {
     /// The sound is read as floats and worked on (gain, limiter) before it's written.
     private var processing = false
     private var limitedFormat: CMAudioFormatDescription?
+    /// Set when an equalizer changes the sound: it's read through this, in place of the one mix of every track.
+    private var equalized: EqualizedMix?
 
     /// Where the limited sound started, and how many frames of it have gone out.
     private var limitedStart: CMTime?
@@ -383,10 +388,16 @@ final class ExportJob {
     /// A buffer of sound through the limiter: as many frames as went in, from `latency` frames earlier.
     private func limited(_ sample: CMSampleBuffer) -> CMSampleBuffer? {
         guard let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
-        if limitedStart == nil { limitedStart = CMSampleBufferGetPresentationTimeStamp(sample) }
         let length = CMBlockBufferGetDataLength(block)
         var data = [Float](repeating: 0, count: length / 4)
         data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+        return limited(data, from: CMSampleBufferGetPresentationTimeStamp(sample))
+    }
+
+    /// The same for interleaved stereo samples, the first of them starting at `start`.
+    private func limited(_ samples: [Float], from start: CMTime) -> CMSampleBuffer? {
+        var data = samples
+        if limitedStart == nil { limitedStart = start }
         if gain != 1 { for k in data.indices { data[k] *= gain } }
         limiter?.process(&data)
         // The first `latency` frames out are the limiter filling up: silence from before the start, dropped.
@@ -484,7 +495,7 @@ final class ExportJob {
             // Boosted (> 0 dB track/clip gain) or limited sound is read as 32-bit floats so headroom divided out
             // of `AVAudioMix` (which clamps at 1.0) is restored cleanly without intermediate integer clipping.
             let boost = built.audioBoost
-            let float = limitDB != nil || gainDB != 0 || boost > 1.0001
+            let float = limitDB != nil || gainDB != 0 || boost > 1.0001 || built.usesEqualizer
             processing = float
             gain = Float(pow(10, gainDB / 20)) * boost
             limiter = limitDB.map { PeakLimiter(ceilingDB: $0) }
@@ -505,12 +516,28 @@ final class ExportJob {
                 AVLinearPCMIsBigEndianKey: false,
                 AVLinearPCMIsNonInterleaved: false,
             ]
-            let output = AVAssetReaderAudioMixOutput(audioTracks: built.composition.tracks(withMediaType: .audio), audioSettings: pcm)
-            output.audioMix = built.audioMix
-            output.audioTimePitchAlgorithm = .spectral
-            output.alwaysCopiesSampleData = false
-            if reader.canAdd(output) {
-                reader.add(output)
+            let output: AVAssetReaderOutput
+            var added = false
+            if built.usesEqualizer {
+                // Each track with an equalizer is read on its own, from this same reader.
+                guard let mix = EqualizedMix(built, reader: reader) else {
+                    throw NSError(domain: "Editroom", code: 7, userInfo: [NSLocalizedDescriptionKey: "Couldn't set up the equalizer."])
+                }
+                equalized = mix
+                output = mix.output
+                added = true
+            } else {
+                let mixed = AVAssetReaderAudioMixOutput(audioTracks: built.composition.tracks(withMediaType: .audio), audioSettings: pcm)
+                mixed.audioMix = built.audioMix
+                mixed.audioTimePitchAlgorithm = .spectral
+                mixed.alwaysCopiesSampleData = false
+                output = mixed
+                if reader.canAdd(mixed) {
+                    reader.add(mixed)
+                    added = true
+                }
+            }
+            if added {
                 var stereo = AudioChannelLayout()
                 stereo.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
                 let layout = Data(bytes: &stereo, count: MemoryLayout<AudioChannelLayout>.size)
@@ -632,6 +659,7 @@ final class ExportJob {
             var tail: CMSampleBuffer?
             var tailDone = false
             var trackFinished = false
+            let equalized = output is AVAssetReaderAudioMixOutput ? self.equalized : nil
             func finishTrack() {
                 guard !trackFinished else { return }
                 trackFinished = true
@@ -653,9 +681,16 @@ final class ExportJob {
                             touch()
                             return true
                         }
-                        let next = busy[index].withLock { output.copyNextSampleBuffer() }
+                        var read: CMSampleBuffer?
+                        var samples: [Float]?
+                        if let equalized {
+                            // Its outputs are all read here, under the one lock.
+                            samples = busy[index].withLock { equalized.next() }
+                        } else {
+                            read = busy[index].withLock { output.copyNextSampleBuffer() }
+                        }
                         if stopped() { finishTrack(); return false }
-                        guard var sample = next else {
+                        guard read != nil || samples != nil else {
                             if limiting, !tailDone, let t = self.limitedTail() {
                                 tail = t
                                 return true
@@ -663,9 +698,15 @@ final class ExportJob {
                             finishTrack()
                             return false
                         }
-                        if limiting {
-                            guard let limited = self.limited(sample) else { return true }
+                        let sample: CMSampleBuffer
+                        if let samples {
+                            guard let limited = self.limited(samples, from: .zero) else { return true }
                             sample = limited
+                        } else if limiting, let read {
+                            guard let limited = self.limited(read) else { return true }
+                            sample = limited
+                        } else {
+                            sample = read!
                         }
                         if index == 0 {
                             let p = CMSampleBufferGetPresentationTimeStamp(sample).seconds / total

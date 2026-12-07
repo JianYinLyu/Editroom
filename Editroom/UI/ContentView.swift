@@ -172,6 +172,18 @@ enum KeyCommands {
             }
             return false
         }
+        // An equalizer's panel in front: Space still plays and pauses, undo and redo still work, and Esc closes it.
+        if EqualizerAnchorView.isPanel(window) {
+            if e.keyCode == 53 {
+                model.editingEQ = nil
+                return true
+            }
+            if let combo, let action = keys.action(for: combo), [.playPause, .undo, .redo].contains(action) {
+                perform(action, model)
+                return true
+            }
+            return false
+        }
         // Only the editor window gets these; sheets, panels and Settings keep their keys. It's remembered from
         // the timeline, which the full-screen viewer takes out of the window.
         if let w = TimelineCanvas.current?.window { editor = w }

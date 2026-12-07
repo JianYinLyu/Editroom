@@ -26,6 +26,8 @@ struct Track: Identifiable, Codable, Hashable {
     var duckDB: Double = -12
     /// What the person calls this track, shown in its header next to V1/A1; nil (or empty) is unnamed.
     var name: String?
+    /// Audio only: the track's equalizer. Nil is none, as every track was before.
+    var eq: Equalizer?
 
     init(kind: TrackKind) { self.kind = kind }
 
@@ -47,6 +49,7 @@ struct Track: Identifiable, Codable, Hashable {
         duckUnder = try c.decodeIfPresent(UUID.self, forKey: .duckUnder)
         duckDB = try c.decodeIfPresent(Double.self, forKey: .duckDB) ?? -12
         name = try c.decodeIfPresent(String.self, forKey: .name)
+        eq = try c.decodeIfPresent(Equalizer.self, forKey: .eq)
     }
 }
 
@@ -542,6 +545,8 @@ struct Project: Codable, Equatable {
     /// Files (or whole folders) in those folders taken out of the project, so they don't come back when
     /// the folder is next looked at.
     var hiddenMedia: [String]?
+    /// The equalizer on the whole mix, after every track's own. Nil is none.
+    var outputEQ: Equalizer?
 }
 
 struct Marker: Codable, Hashable, Identifiable {
@@ -594,6 +599,9 @@ extension Project {
     }
 
     /// Whether an audio track is heard, taking mute and solo into account.
+    /// An equalizer changes the sound: a track's, or the whole mix's.
+    var usesEqualizer: Bool { outputEQ.active || audioTracks.contains { $0.eq.active } }
+
     func isAudible(_ track: Track) -> Bool {
         if track.muted { return false }
         return !audioTracks.contains(where: \.solo) || track.solo

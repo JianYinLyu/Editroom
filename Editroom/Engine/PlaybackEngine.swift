@@ -103,6 +103,7 @@ final class PlaybackEngine {
         // 1. Always push instant mute/solo and per-track linear gains to `AudioStream` right away.
         audio.setAudible(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, project.isAudible($0)) }))
         audio.setTrackGains(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, Float(dbToLinear($0.gainDB))) }))
+        audio.setEqualizers(project: project)
 
         // 2. Audio: fingerprint BEFORE building `AVMutableComposition` so mute/solo/lock/gain/video-only edits
         //    do zero composition work and never touch running audio readers.

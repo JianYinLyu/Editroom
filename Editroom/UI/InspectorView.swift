@@ -2125,7 +2125,7 @@ private struct TitleTextBox: View {
 }
 
 /// A choice of a few, side by side in one field, the picked one raised (Regular or Bold).
-private struct Segments: View {
+struct Segments: View {
     let options: [String]
     let selected: Int
     let pick: (Int) -> Void
