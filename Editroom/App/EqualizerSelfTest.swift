@@ -233,7 +233,9 @@ extension SelfTest {
         do {
             let all = Equalizer.Preset.allCases
             let presets = all.allSatisfy { $0.equalizer.preset == $0 && $0.equalizer.active && $0.equalizer.bands.count == 4 }
-                && all.map(\.key) == ["voice", "music_bed", "phone", "warm", "bright"] && all.map(\.title) == ["Voice", "Music Bed", "Phone", "Warm", "Bright"]
+                && all.map(\.key) == ["voice", "music_bed", "phone", "warm", "bright", "cut_rumble"]
+                && all.map(\.title) == ["Voice", "Music Bed", "Phone", "Warm", "Bright", "Cut Rumble"]
+                && Equalizer.Preset.cutRumble.equalizer.bands == Equalizer.flatBands && Equalizer.Preset.cutRumble.equalizer.gain(at: 40) < -10
             var off = Equalizer.Preset.voice.equalizer
             off.on = false
             let none: Equalizer? = nil

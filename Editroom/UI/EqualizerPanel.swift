@@ -344,7 +344,7 @@ private struct SoundBack: View {
     }
 }
 
-/// An equalizer's panel: a preset, the rumble cut, the curve with a dot to drag for each band, and the chosen
+/// An equalizer's panel: a preset, the curve with a dot to drag for each band, and the chosen
 /// band's numbers.
 struct EqualizerPanel: View {
     @ObservedObject var model: EditorModel
@@ -388,19 +388,13 @@ struct EqualizerPanel: View {
                     }
                 }
             }
-            HStack(spacing: 6) {
-                MenuField(label: stored.map { $0.on ? ($0.preset?.title ?? "Custom") : "None" } ?? "None") {
-                    Toggle("None", isOn: Binding(get: { stored?.on != true }, set: { _ in model.pickEqualizer(target, nil) }))
-                    Divider()
-                    ForEach(Equalizer.Preset.allCases, id: \.self) { preset in
-                        Toggle(preset.title, isOn: Binding(get: { stored?.on == true && stored?.preset == preset },
-                                                           set: { _ in model.pickEqualizer(target, preset) }))
-                    }
+            MenuField(label: stored.map { $0.on ? ($0.preset?.title ?? "Custom") : "None" } ?? "None") {
+                Toggle("None", isOn: Binding(get: { stored?.on != true }, set: { _ in model.pickEqualizer(target, nil) }))
+                Divider()
+                ForEach(Equalizer.Preset.allCases, id: \.self) { preset in
+                    Toggle(preset.title, isOn: Binding(get: { stored?.on == true && stored?.preset == preset },
+                                                       set: { _ in model.pickEqualizer(target, preset) }))
                 }
-                ToggleChip(title: "Cut Rumble", on: on && eq.cutRumble, help: "Takes out the rumble below the voice") {
-                    edit { $0.cutRumble = !(on && eq.cutRumble) }
-                }
-                .padding(.trailing, -6)
             }
             EqualizerCurve(eq: eq, picked: band, playing: model.isPlaying, spectrum: { model.engine.audio.spectrum() }) {
                 picked = $0

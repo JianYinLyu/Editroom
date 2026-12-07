@@ -25,7 +25,7 @@ struct Equalizer: Codable, Hashable {
     enum Shape { case lowShelf, bell, highShelf }
 
     enum Preset: String, CaseIterable {
-        case voice, musicBed, phone, warm, bright
+        case voice, musicBed, phone, warm, bright, cutRumble
 
         var title: String {
             switch self {
@@ -34,11 +34,12 @@ struct Equalizer: Codable, Hashable {
             case .phone: "Phone"
             case .warm: "Warm"
             case .bright: "Bright"
+            case .cutRumble: "Cut Rumble"
             }
         }
 
         /// The name agents use.
-        var key: String { self == .musicBed ? "music_bed" : rawValue }
+        var key: String { self == .musicBed ? "music_bed" : self == .cutRumble ? "cut_rumble" : rawValue }
 
         var equalizer: Equalizer {
             switch self {
@@ -47,6 +48,7 @@ struct Equalizer: Codable, Hashable {
             case .phone: Equalizer(cutRumble: true, [(250, -12, 0.7), (1200, 4, 0.8), (3000, 3, 1), (4500, -12, 0.7)])
             case .warm: Equalizer(cutRumble: false, [(150, 3, 0.7), (400, 1, 1), (3500, -1.5, 1), (9000, -3, 0.7)])
             case .bright: Equalizer(cutRumble: false, [(120, -1, 0.7), (500, -1, 1), (4000, 2, 1), (10000, 4, 0.7)])
+            case .cutRumble: Equalizer(cutRumble: true, Equalizer.flatBands.map { ($0.hz, $0.db, $0.q) })
             }
         }
     }
@@ -55,7 +57,7 @@ struct Equalizer: Codable, Hashable {
     static let dbRange = -12.0...12.0
     static let qRange = 0.3...6.0
     static let bandRange = 4...8
-    /// The rumble cut: a high-pass at this frequency.
+    /// The rumble cut, which some presets carry: a high-pass at this frequency.
     static let rumbleHz = 80.0, rumbleQ = 0.71
     static let flatBands = [Band(120, 0, 0.7), Band(350, 0, 1), Band(3000, 0, 1), Band(9000, 0, 0.7)]
 
