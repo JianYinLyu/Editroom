@@ -16,6 +16,16 @@ Editroom 內建專業剪輯所需的一切工具——調色、變速曲線、�
 
 前往[繁體中文官網](https://jianyinlyu.github.io/Editroom/)或 [GitHub Releases](https://github.com/JianYinLyu/Editroom/releases) 下載社群版 DMG，開啟後將 Editroom 拖至「應用程式」。本版採用本機簽署，未經 Apple 公證，首次開啟可能受 Gatekeeper 攔截。自動更新預設關閉，請從上述連結取得中文新版。
 
+### 首次開啟被 macOS 攔截時
+
+確認 DMG 來自本專案，且 SHA-256 與該版本 Releases 頁面列出的值相符後，開啟「終端機」執行：
+
+```sh
+xattr -cr /Applications/Editroom.app
+```
+
+這會遞迴清除 Editroom 的所有延伸屬性，包含下載時加上的隔離標記。指令成功時通常沒有輸出。接著從「應用程式」雙擊 Editroom 即可。
+
 ## 功能特色
 
 ### 剪輯
