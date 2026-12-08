@@ -171,7 +171,19 @@ enum CaptionRenderer {
         }
         let fill = text(fill: true)
         let opts: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
-        let bounds = fill.boundingRect(with: CGSize(width: output.width * 0.86, height: .greatestFiniteMagnitude), options: opts)
+        func measure(_ width: CGFloat) -> CGRect {
+            fill.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: opts)
+        }
+        var bounds = measure(output.width * 0.86)
+        // Wrapped: as narrow as keeps the same number of lines, so they come out even, not one word left alone below.
+        if bounds.height > measure(.greatestFiniteMagnitude).height * 1.5 {
+            var lo: CGFloat = 0, hi = output.width * 0.86
+            for _ in 0..<10 {
+                let mid = (lo + hi) / 2
+                if measure(mid).height <= bounds.height + 0.5 { hi = mid } else { lo = mid }
+            }
+            bounds = measure(hi)
+        }
         let shadow = style.showsShadow ? style.shadow : nil
         let reach = shadow.map { CGFloat($0.blur * 1.5 + $0.distance) * k } ?? 0
         // Room for the outline and the shadow.
