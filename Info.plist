@@ -34,7 +34,7 @@
 		</dict>
 	</array>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<false/>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/robbietilton/Editroom/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>
