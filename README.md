@@ -14,7 +14,7 @@ Editroom 內建專業剪輯所需的一切工具——調色、變速曲線、�
 
 ## 安裝方式
 
-前往[繁體中文官網](https://jianyinlyu.github.io/Editroom/)或 [GitHub Releases](https://github.com/JianYinLyu/Editroom/releases) 下載社群版 DMG，開啟後將 Editroom 拖至「應用程式」。本版採用本機簽署，未經 Apple 公證，首次開啟可能受 Gatekeeper 攔截。自動更新預設關閉，請從上述連結取得中文新版。
+前往[繁體中文官網](https://jianyinlyu.github.io/Editroom/)或 [GitHub Releases](https://github.com/JianYinLyu/Editroom/releases) 下載社群版 DMG，開啟後將 Editroom 拖至「應用程式」。本版採用本機簽署，未經 Apple 公證，首次開啟可能受 Gatekeeper 攔截。從 App 選單點選「檢查更新」即可開啟本專案的 Releases 頁面。
 
 ### 首次開啟被 macOS 攔截時
 
@@ -88,17 +88,8 @@ xattr -cr /Applications/Editroom.app
 
 繁體中文社群版可在 Apple 晶片 Mac 執行 `./scripts/release-zh-hant.sh`，一鍵編譯 Release 並產生 `dist/Editroom-<version>-zh-Hant-arm64.dmg`。
 
-上游的 `scripts/release.sh` 會建置 Release 版本、使用 Developer ID 簽章、送交公證（notarize）並裝訂憑證（staple），最後打包為 `dist/Editroom-<version>.dmg`。接著可執行 `scripts/publish.sh` 建立 GitHub Release 並更新 Sparkle 更新清單（`appcast.xml`）。
-
-以上腳本需要下列外部憑證與工具（皆不存放於本儲存庫中）：
-
-- 登入鑰匙圈中的 **Developer ID Application** 憑證
-- 透過 `xcrun notarytool store-credentials "editroom-notary" …` 儲存的公證憑證
-- 登入鑰匙圈中的 Sparkle 簽章金鑰（`generate_keys --account editroom`）
-- [`create-dmg`](https://github.com/create-dmg/create-dmg)（`brew install create-dmg`）與 [`gh`](https://cli.github.com)
-
 ## 授權條款
 
 採用 MIT 授權 — 詳見 [LICENSE](LICENSE)。
 
-Editroom 內含 [FFmpeg](https://ffmpeg.org) 9.1（採用 GNU LGPL 2.1 或以上授權），以獨立程式形式執行以支援 macOS 原生無法開啟的影音格式。原始碼與編譯選項請見 [Vendor/ffmpeg](Vendor/ffmpeg/README.md)。自動更新機制採用 [Sparkle](https://sparkle-project.org)（MIT 授權）。
+Editroom 內含 [FFmpeg](https://ffmpeg.org) 9.1（採用 GNU LGPL 2.1 或以上授權），以獨立程式形式執行以支援 macOS 原生無法開啟的影音格式。原始碼與編譯選項請見 [Vendor/ffmpeg](Vendor/ffmpeg/README.md)。

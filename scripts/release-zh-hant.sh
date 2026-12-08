@@ -7,7 +7,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/editroom-release.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 project=(-project Editroom.xcodeproj -scheme Editroom -configuration Release
-  -destination generic/platform=macOS -onlyUsePackageVersionsFromResolvedFile
+  -destination generic/platform=macOS
   ARCHS=arm64 CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
 xcodebuild "${project[@]}" -quiet build
 xcodebuild "${project[@]}" -showBuildSettings -json > "$work/settings.json"
@@ -17,6 +17,8 @@ app="$stage/Editroom.app"
 mkdir "$stage"
 ditto "$products/Editroom.app" "$app"
 codesign --verify --deep --strict "$app"
+# Exercise dyld on the packaged executable. A valid code signature alone cannot catch load failures.
+"$app/Contents/MacOS/Editroom" --mcp </dev/null
 test -s "$app/Contents/Resources/zh-Hant.lproj/Localizable.strings"
 test -x "$app/Contents/MacOS/ffmpeg"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
