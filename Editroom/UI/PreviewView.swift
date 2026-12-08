@@ -398,11 +398,11 @@ struct TransportBar: View {
                 .help("Output level, left and right")
                 Menu {
                     ForEach(Self.zooms, id: \.0) { item in
-                        Button(item.0) { zoom = item.1 }
+                        Button(item.0.localized) { zoom = item.1 }
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(Self.zooms.first { $0.1 == zoom }?.0 ?? "Fit")
+                        Text((Self.zooms.first { $0.1 == zoom }?.0 ?? "Fit").localized)
                             .font(.system(size: 11.5, weight: .medium))
                         Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
                     }

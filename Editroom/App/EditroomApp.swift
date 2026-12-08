@@ -179,9 +179,9 @@ enum AboutPanel {
             if let link { attributes[.link] = URL(string: link) }
             credits.append(NSAttributedString(string: text, attributes: attributes))
         }
-        add("Uses ")
+        add("Uses ".localized)
         add("FFmpeg", link: "https://ffmpeg.org")
-        add(", licensed under the ")
+        add(", licensed under the ".localized)
         add("LGPL 2.1", link: "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html")
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         NSApp.activate()
@@ -270,54 +270,13 @@ struct EditroomApp: App {
                 Button("Redo") { model.redo() }.keyboardShortcut(keys.menu(.redo))
             }
             CommandMenu("Clip") {
-                Button("Split at Playhead") { model.splitAtPlayhead() }.keyboardShortcut(keys.menu(.split))
-                Button("Add Dissolve") { model.addTransitionAtPlayhead() }.keyboardShortcut(keys.menu(.addDissolve))
-                    .disabled(!model.canAddDissolve)
-                Button("Even Out Audio Levels") { model.evenOutLevels() }
-                Button("Detach Audio") { model.detachAudio() }.keyboardShortcut(keys.menu(.detachAudio))
-                    .disabled(!model.selectionIsLinked)
-                Button("Duplicate") { model.duplicateSelection() }.keyboardShortcut(keys.menu(.duplicate))
-                    .disabled(!model.canDuplicate)
-                Button("Freeze Frame") { model.freezeFrame() }.keyboardShortcut(keys.menu(.freezeFrame))
-                    .disabled(!model.canFreezeFrame)
-                Button("Reverse") { model.reverseSelection() }.keyboardShortcut(keys.menu(.reverse))
-                    .disabled(!model.canReverse)
+                clipEditItems
                 Divider()
-                Button("Copy Properties") { model.copyProperties() }
-                    .keyboardShortcut(keys.menu(.copyProperties))
-                    .disabled(!model.canCopyProperties)
-                Button("Paste Properties") { model.pasteProperties() }
-                    .keyboardShortcut(keys.menu(.pasteProperties))
-                    .disabled(!model.canPasteProperties)
-                Button("Copy Grade") { model.copyGrade() }
-                    .keyboardShortcut(keys.menu(.copyGrade))
-                    .disabled(!model.canCopyGrade)
-                Button("Paste Grade") { model.pasteGrade() }
-                    .keyboardShortcut(keys.menu(.pasteGrade))
-                    .disabled(!model.canPasteGrade)
+                clipPropertyItems
                 Divider()
-                Button("Match Sequence to Clip") { if let a = model.matchableAsset { model.matchSequence(to: a) } }
-                    .disabled(model.matchableAsset.map { model.sequenceMatches($0) } ?? true)
-                Button("Reveal in Media") { model.revealInMedia() }.keyboardShortcut(keys.menu(.revealInMedia))
-                    .disabled(model.revealableAsset == nil)
+                clipDeleteItems
                 Divider()
-                Button("Delete") { model.deleteSelected() }.keyboardShortcut(keys.menu(.delete))
-                    .disabled(!model.canDeleteSelected)
-                Button("Ripple Delete") { model.deleteSelected(ripple: true) }.keyboardShortcut(keys.menu(.rippleDelete))
-                    .disabled(!model.canDeleteSelected)
-                Button("Ripple Trim Start to Playhead") { model.rippleTrim(head: true) }.keyboardShortcut(keys.menu(.rippleTrimStart))
-                    .disabled(!model.canRippleTrim)
-                Button("Ripple Trim End to Playhead") { model.rippleTrim(head: false) }.keyboardShortcut(keys.menu(.rippleTrimEnd))
-                    .disabled(!model.canRippleTrim)
-                Button("Close All Gaps") { model.closeAllGaps() }
-                Divider()
-                Button("Add Text") { model.addAtPlayhead(.text) }.keyboardShortcut(keys.menu(.addText))
-                Button("Add Solid") { model.addAtPlayhead(.solid) }
-                Button(model.captionsMenuTitle) { model.captionsFromMenu() }
-                    .disabled(!model.canCaption)
-                Divider()
-                Button("Add Video Track") { model.addTrack(.video) }
-                Button("Add Audio Track") { model.addTrack(.audio) }
+                clipAddItems
             }
             // Plain-key shortcuts (M, I, O, ⇧X) are run by the editor window first (KeyCommands), and
             // typed as text in a text field.
@@ -356,6 +315,63 @@ struct EditroomApp: App {
         Settings {
             SettingsView(model: model)
         }
+    }
+
+    @ViewBuilder private var clipEditItems: some View {
+        Button("Split at Playhead") { model.splitAtPlayhead() }.keyboardShortcut(keys.menu(.split))
+        Button("Add Dissolve") { model.addTransitionAtPlayhead() }.keyboardShortcut(keys.menu(.addDissolve))
+            .disabled(!model.canAddDissolve)
+        Button("Even Out Audio Levels") { model.evenOutLevels() }
+        Button("Detach Audio") { model.detachAudio() }.keyboardShortcut(keys.menu(.detachAudio))
+            .disabled(!model.selectionIsLinked)
+        Button("Duplicate") { model.duplicateSelection() }.keyboardShortcut(keys.menu(.duplicate))
+            .disabled(!model.canDuplicate)
+        Button("Freeze Frame") { model.freezeFrame() }.keyboardShortcut(keys.menu(.freezeFrame))
+            .disabled(!model.canFreezeFrame)
+        Button("Reverse") { model.reverseSelection() }.keyboardShortcut(keys.menu(.reverse))
+            .disabled(!model.canReverse)
+    }
+
+    @ViewBuilder private var clipPropertyItems: some View {
+        Button("Copy Properties") { model.copyProperties() }
+            .keyboardShortcut(keys.menu(.copyProperties))
+            .disabled(!model.canCopyProperties)
+        Button("Paste Properties") { model.pasteProperties() }
+            .keyboardShortcut(keys.menu(.pasteProperties))
+            .disabled(!model.canPasteProperties)
+        Button("Copy Grade") { model.copyGrade() }
+            .keyboardShortcut(keys.menu(.copyGrade))
+            .disabled(!model.canCopyGrade)
+        Button("Paste Grade") { model.pasteGrade() }
+            .keyboardShortcut(keys.menu(.pasteGrade))
+            .disabled(!model.canPasteGrade)
+        Divider()
+        Button("Match Sequence to Clip") { if let a = model.matchableAsset { model.matchSequence(to: a) } }
+            .disabled(model.matchableAsset.map { model.sequenceMatches($0) } ?? true)
+        Button("Reveal in Media") { model.revealInMedia() }.keyboardShortcut(keys.menu(.revealInMedia))
+            .disabled(model.revealableAsset == nil)
+    }
+
+    @ViewBuilder private var clipDeleteItems: some View {
+        Button("Delete") { model.deleteSelected() }.keyboardShortcut(keys.menu(.delete))
+            .disabled(!model.canDeleteSelected)
+        Button("Ripple Delete") { model.deleteSelected(ripple: true) }.keyboardShortcut(keys.menu(.rippleDelete))
+            .disabled(!model.canDeleteSelected)
+        Button("Ripple Trim Start to Playhead") { model.rippleTrim(head: true) }.keyboardShortcut(keys.menu(.rippleTrimStart))
+            .disabled(!model.canRippleTrim)
+        Button("Ripple Trim End to Playhead") { model.rippleTrim(head: false) }.keyboardShortcut(keys.menu(.rippleTrimEnd))
+            .disabled(!model.canRippleTrim)
+        Button("Close All Gaps") { model.closeAllGaps() }
+    }
+
+    @ViewBuilder private var clipAddItems: some View {
+        Button("Add Text") { model.addAtPlayhead(.text) }.keyboardShortcut(keys.menu(.addText))
+        Button("Add Solid") { model.addAtPlayhead(.solid) }
+        Button(model.captionsMenuLabel) { model.captionsFromMenu() }
+            .disabled(!model.canCaption)
+        Divider()
+        Button("Add Video Track") { model.addTrack(.video) }
+        Button("Add Audio Track") { model.addTrack(.audio) }
     }
 
     private func bind(_ key: ReferenceWritableKeyPath<EditorModel, Bool>) -> Binding<Bool> {

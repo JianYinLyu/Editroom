@@ -1,3 +1,4 @@
+#if ENABLE_SELFTEST
 import Foundation
 
 /// The equalizer's checks, run at the end of the self-test.
@@ -40,3 +41,5 @@ extension SelfTest {
         return good
     }
 }
+
+#endif

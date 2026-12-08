@@ -468,12 +468,12 @@ final class MagicAgent: ObservableObject {
     private func signIn(_ kind: Kind, _ cli: URL) async -> Bool {
         if await signedIn(kind, cli) { return true }
         let ask = EditroomAlert()
-        ask.messageText = "Sign in to \(kind.name)"
-        ask.informativeText = kind == .claude
+        ask.messageText = String(format: "Sign in to %@".localized, kind.name)
+        ask.informativeText = (kind == .claude
             ? "Magic uses Claude through Claude Code on this Mac, with your Claude plan. It needs signing in once, in your browser."
-            : "Magic uses ChatGPT through Codex, which comes with the ChatGPT app, with your ChatGPT plan. It needs signing in once, in your browser."
-        ask.addButton(withTitle: "Sign In")
-        ask.addButton(withTitle: "Cancel")
+            : "Magic uses ChatGPT through Codex, which comes with the ChatGPT app, with your ChatGPT plan. It needs signing in once, in your browser.").localized
+        ask.addButton(withTitle: "Sign In".localized)
+        ask.addButton(withTitle: "Cancel".localized)
         guard ask.runModal() == .alertFirstButtonReturn else { return false }
         status = "Signing in to \(kind.name)"
         let out = await run(cli, kind == .claude ? ["auth", "login", "--claudeai"] : ["login"])
@@ -717,12 +717,12 @@ final class MagicAgent: ObservableObject {
     /// Signs in again, in the browser, with the same program Magic runs, and asks again.
     private func signInAgain(_ kind: Kind) {
         let ask = EditroomAlert()
-        ask.messageText = "Sign in to \(kind.name) again"
-        ask.informativeText = kind == .claude
+        ask.messageText = String(format: "Sign in to %@ again".localized, kind.name)
+        ask.informativeText = (kind == .claude
             ? "Claude Code's sign-in on this Mac has expired. Sign in again in your browser, and Magic will try your request again."
-            : "Codex's sign-in on this Mac has expired. Sign in again in your browser, and Magic will try your request again."
-        ask.addButton(withTitle: "Sign In")
-        ask.addButton(withTitle: "Cancel")
+            : "Codex's sign-in on this Mac has expired. Sign in again in your browser, and Magic will try your request again.").localized
+        ask.addButton(withTitle: "Sign In".localized)
+        ask.addButton(withTitle: "Cancel".localized)
         guard ask.runModal() == .alertFirstButtonReturn,
               let cli = kind == .claude ? AgentConnect.shared.claudeCLI : AgentConnect.shared.codexCLI else { return }
         let retry = lastRun

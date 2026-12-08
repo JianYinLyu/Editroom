@@ -119,7 +119,7 @@ struct WindowRoot: View {
                                 .padding(.trailing, 8)
                         }
                         PillButton(title: "Export", prominent: true) { model.showExport = true }
-                            .help("Export (\(ShortcutStore.shared.combos(.export).first?.display ?? "⌘E"))")
+                            .help(String(format: "Export (%@)".localized, ShortcutStore.shared.combos(.export).first?.display ?? "⌘E"))
                     }
                     .frame(width: max(560, width - 104))
                     .id(themes.look)
@@ -319,7 +319,7 @@ struct MagicButton: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.text)
             }
-            Text(text)
+            Text(text.localized)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.text)
         }
@@ -396,8 +396,8 @@ struct MagicButton: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             connections.refresh()
         }
-        .help(working ? "Stop Magic (esc)" : !hasMedia ? "Import some clips first"
-              : "Magic: have Claude or ChatGPT edit, or make a quick cut")
+        .help((working ? "Stop Magic (esc)" : !hasMedia ? "Import some clips first"
+              : "Magic: have Claude or ChatGPT edit, or make a quick cut").localized)
         // One popover: what to make, or what the AI said when it finished.
         .popover(isPresented: Binding(get: { ai.asking || ai.note != nil },
                                       set: { if !$0 { ai.asking = false; ai.note = nil } }), arrowEdge: .bottom) {

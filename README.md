@@ -1,90 +1,92 @@
 <p align="center"><img src="docs/icon.png" width="128" alt="Editroom icon"></p>
 
+<p align="center"><strong>繁體中文</strong> | <a href="README.en.md">English</a></p>
+
 # Editroom
 
-Fast and powerful video editing for Mac. Free, open source, and always yours.
+專為 Mac 打造的極速強大影片剪輯軟體。免費、開源，完全屬於你。
 
-Editroom has the pro editing tools you need — color grading, speed ramps, transitions, audio mixing, loudness targets and exports in any shape — in a 7.5 MB app that plays 4K in realtime, with no proxies or buffering. Say what you want and watch Claude, ChatGPT or your Mac cut it for you.
+Editroom 內建專業剪輯所需的一切工具——調色、變速曲線、轉場、混音、響度目標與任意比例匯出——全部濃縮在僅 7.5 MB 的輕巧 App 中，免代理檔、免緩衝，即可即時流暢播放 4K 影片。只要說出你的想法，就能看著 Claude、ChatGPT 或你的 Mac 幫你完成剪輯。
 
-Because it's open source, you can download the Xcode project and add, remove, or modify any feature to fit your workflow.
+由於完全開源，你可以直接下載 Xcode 專案，自由新增、移除或修改任何功能，打造最適合自己工作流程的剪輯工具。
 
 ![Editroom](docs/screenshot.webp)
 
-## Installation
+## 安裝方式
 
-Download the latest release from [GitHub Releases](https://github.com/robbietilton/Editroom/releases/latest), open the DMG and drag Editroom to Applications. Editroom checks for updates itself (Editroom › Check for Updates…).
+前往 [GitHub Releases](https://github.com/robbietilton/Editroom/releases/latest) 下載最新版本，開啟 DMG 檔並將 Editroom 拖曳至「應用程式」資料夾。Editroom 支援自動檢查更新（Editroom › 檢查更新…）。
 
-## Features
+## 功能特色
 
-### Editing
-- Sharp from edit to export in 4K, in realtime: no lag, buffering, or proxies
-- Opens any format: iPhone, Canon, Sony, Nikon and Fuji footage, and files macOS can't open itself (MXF, MKV, WebM…)
-- Markers and in/out points, to mark the moments that matter and work on or export just part of your edit
-- Split, ripple delete, close gaps, detach audio, duplicate, freeze frame and reverse
-- Text and solids, on as many video and audio tracks as you need
-- Transparent video overlays (ProRes 4444 and HEVC with alpha) in playback, scrubbing and export
-- Editable keyboard shortcuts
+### 剪輯
+- 從剪輯到匯出全程即時 4K 銳利呈現：零卡頓、免緩衝、不需代理檔
+- 支援各種格式：iPhone、Canon、Sony、Nikon 與 Fuji 攝影素材，以及 macOS 原生無法開啟的格式（MXF、MKV、WebM…）
+- 標記與入點／出點，快速標註精彩片段，並針對局部範圍進行編輯或匯出
+- 分割、波紋刪除、清除所有間隙、分離音訊、複製片段、定格畫面與倒轉播放
+- 文字與色塊圖層，支援依需求無限新增視訊與音訊軌道
+- 透明背景影片疊加（支援 ProRes 4444 與含 Alpha 通道的 HEVC），播放、拖曳預覽與匯出皆完整支援
+- 可自訂鍵盤快捷鍵
 
-### Color
-- Color grading: load your own LUTs or pick a look, then fine-tune exposure, contrast, white balance and saturation
-- Copy a grade from one clip and paste it onto others
+### 調色
+- 專業調色：載入自訂 LUT 或套用內建風格，並細調曝光、對比、白平衡與飽和度
+- 可將單一片段的調色設定拷貝並貼上至其他片段
 
-### Speed and transitions
-- Speed ramps: slow down part of a clip, then ease back to normal speed
-- Dissolve, dip to black or wipe between clips
-- Fade picture and sound in and out, with a choice of curves
+### 變速與轉場
+- 變速曲線：將片段中特定區段放慢，再平滑銜接回正常速度
+- 片段間支援融接、淡入黑場或擦除轉場
+- 畫面與聲音皆可設定淡入淡出，並提供多種曲線選擇
 
-### Audio
-- Cut to the beat: cuts land on the beat of your music automatically
-- Solo, mute and set levels per track, with meters and waveforms
-- Even out audio levels across clips
-- Equalizer on any sound clip: presets like Clearer Voice and Background Music, or set Bass, Mid and Treble yourself
-- Voice Isolation: keep the voice and take out background noise
+### 音訊
+- 踩點剪輯：自動對齊背景音樂節拍進行剪輯
+- 各軌道皆可獨奏、靜音與調整音量，並具備即時音量錶與波形顯示
+- 自動平衡各片段間的音量大小
+- 任意音訊片段皆可套用等化器：內建「清晰人聲」、「背景音樂」等預設，也可手動調整低音、中音與高音
+- 人聲隔離：保留清晰人聲並濾除環境背景雜音
 
-### Export
-- Loudness targets: export at the right level for YouTube, podcasts or broadcast (-14 LUFS and others), no audio know-how needed
-- Export any shape: turn one edit into vertical, square or portrait, and choose what stays in frame
+### 匯出
+- 響度目標：一鍵匯出符合 YouTube、Podcast 或廣播標準的音量（-14 LUFS 等），無需音訊工程背景也能輕鬆上手
+- 任意比例匯出：將同一份剪輯快速轉換為直式、方形或人像比例，並自由指定畫面保留的主體構圖
 
-### Find any moment
-- Search for what's in a clip: people, places and things (beach, car, night, laughing, dog…)
-- Every clip is transcribed, so you can search what was said
+### 快速尋找任何畫面
+- 搜尋片段內容：直接搜尋人物、場景與物品（海灘、汽車、夜景、大笑、狗…）
+- 自動轉錄每個片段的語音內容，直接用關鍵字搜尋說過的台詞
 
 ### Magic
-Say what you want, and watch it get cut. Type a request like *"Make an intro montage from the best moments. Cut to the beat. Slow-mo on @birthday-party when cake is thrown"* and pick who does the work:
+只要說出你想要的效果，就能看它自動剪輯完成。輸入像是 *「把最精彩的瞬間剪成開場蒙太奇，配合音樂踩點，在 @birthday-party 丟蛋糕的地方放慢動作」* 的指令，並選擇由誰執行：
 
-- **Claude** — uses your Claude plan, through the Claude app
-- **ChatGPT** — uses your ChatGPT plan, through ChatGPT or Codex
-- **Local** — runs entirely on your Mac with Apple's on-device model, with nothing sent anywhere
+- **Claude** — 透過 Claude App 使用你的 Claude 訂閱方案
+- **ChatGPT** — 透過 ChatGPT 或 Codex 使用你的 ChatGPT 訂閱方案
+- **Local（本機）** — 完全在 Mac 上使用 Apple 裝置端模型運行，資料絕不外傳
 
-Mention a clip with `@` or point at the playhead with `@playhead`. Every Magic edit can be undone.
+使用 `@` 提及特定片段，或用 `@playhead` 指向目前播放頭位置。每一次 Magic 剪輯都能隨時復原。
 
-### Works with AI agents
-- Claude and ChatGPT can edit an open project directly over MCP, with their own cursor on the timeline. Connect them in Settings › Magic; no API keys needed.
+### 與 AI 代理協作
+- Claude 與 ChatGPT 可透過 MCP 直接編輯開啟中的專案，並在時間軸上擁有專屬游標。前往「設定 › Magic」即可連線，無需任何 API 金鑰。
 
-## Requirements
+## 系統需求
 
-- macOS 14 or later on a Mac with Apple silicon
-- Magic's Local option needs Apple Intelligence (macOS 26 or later)
-- Magic's Claude and ChatGPT options need the Claude app, or ChatGPT / Codex, signed in to your plan
-- Xcode 26 or later (to build from source)
+- 搭載 Apple 晶片的 Mac，系統版本需為 macOS 14 或以上
+- Magic 的本機（Local）模式需要 Apple Intelligence（macOS 26 或以上）
+- Magic 的 Claude 與 ChatGPT 模式需安裝並登入已訂閱方案的 Claude App，或 ChatGPT / Codex
+- 從原始碼建置需要 Xcode 26 或以上版本
 
-## Building
+## 從原始碼建置
 
-Open `Editroom.xcodeproj` and run the **Editroom** scheme.
+開啟 `Editroom.xcodeproj` 並執行 **Editroom** scheme 即可。
 
-## Releasing
+## 封裝與發佈
 
-`scripts/release.sh` builds a Release version, signs it with Developer ID, notarizes and staples it, and packages it into `dist/Editroom-<version>.dmg`. `scripts/publish.sh` then creates the GitHub Release and updates the Sparkle feed (`appcast.xml`).
+`scripts/release.sh` 會建置 Release 版本、使用 Developer ID 簽章、送交公證（notarize）並裝訂憑證（staple），最後打包為 `dist/Editroom-<version>.dmg`。接著可執行 `scripts/publish.sh` 建立 GitHub Release 並更新 Sparkle 更新清單（`appcast.xml`）。
 
-They need, all kept outside this repository:
+以上腳本需要下列外部憑證與工具（皆不存放於本儲存庫中）：
 
-- a **Developer ID Application** certificate in the login keychain
-- notarization credentials saved with `xcrun notarytool store-credentials "editroom-notary" …`
-- the Sparkle signing key in the login keychain (`generate_keys --account editroom`)
-- [`create-dmg`](https://github.com/create-dmg/create-dmg) (`brew install create-dmg`) and [`gh`](https://cli.github.com)
+- 登入鑰匙圈中的 **Developer ID Application** 憑證
+- 透過 `xcrun notarytool store-credentials "editroom-notary" …` 儲存的公證憑證
+- 登入鑰匙圈中的 Sparkle 簽章金鑰（`generate_keys --account editroom`）
+- [`create-dmg`](https://github.com/create-dmg/create-dmg)（`brew install create-dmg`）與 [`gh`](https://cli.github.com)
 
-## License
+## 授權條款
 
-MIT — see [LICENSE](LICENSE).
+採用 MIT 授權 — 詳見 [LICENSE](LICENSE)。
 
-Editroom includes [FFmpeg](https://ffmpeg.org) 9.1, licensed under the GNU LGPL 2.1 or later, which it runs as a separate program to open formats macOS can't. See [Vendor/ffmpeg](Vendor/ffmpeg/README.md) for its source and build options. Updates are handled by [Sparkle](https://sparkle-project.org) (MIT).
+Editroom 內含 [FFmpeg](https://ffmpeg.org) 9.1（採用 GNU LGPL 2.1 或以上授權），以獨立程式形式執行以支援 macOS 原生無法開啟的影音格式。原始碼與編譯選項請見 [Vendor/ffmpeg](Vendor/ffmpeg/README.md)。自動更新機制採用 [Sparkle](https://sparkle-project.org)（MIT 授權）。

@@ -266,7 +266,7 @@ private struct SearchField: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(saying ? Theme.text : Theme.textFaint)
                 .help(saying ? "Searching what's said in your clips" : "")
-            TextField(prompt, text: $text)
+            TextField(prompt.localized, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.text)
@@ -403,7 +403,7 @@ private struct AddButton: View {
                 model.dragPayload = payload
                 return NSItemProvider(object: ("editroom:" + (payload == .text ? "text" : "solid")) as NSString)
             }
-            .help(help)
+            .help(help.localized)
     }
 }
 
@@ -480,8 +480,8 @@ private struct AssetRow: View {
     private var detail: String {
         switch asset.kind {
         case .video: Timecode.short(asset.duration)
-        case .audio: Timecode.short(asset.duration) + "  ·  Audio"
-        case .image: "Photo"
+        case .audio: Timecode.short(asset.duration) + "  ·  " + "Audio".localized
+        case .image: "Photo".localized
         }
     }
 

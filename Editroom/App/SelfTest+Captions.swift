@@ -1,3 +1,4 @@
+#if ENABLE_SELFTEST
 import AppKit
 import AVFoundation
 import CoreImage
@@ -128,3 +129,5 @@ extension SelfTest {
     }
 
 }
+
+#endif

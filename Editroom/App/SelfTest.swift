@@ -1,3 +1,4 @@
+#if ENABLE_SELFTEST
 import AppKit
 import Foundation
 import AVFoundation
@@ -3618,3 +3619,9 @@ enum SelfTest {
         log(ok ? "SELFTEST OK" : "SELFTEST FAIL")
     }
 }
+
+#else
+enum SelfTest {
+    static func runIfRequested() {}
+}
+#endif
