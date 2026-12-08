@@ -135,8 +135,12 @@ struct InspectorView: View {
                 }
             }
             let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
-            // Reset puts the look back as captions first had it; the shadow has its own Reset.
-            let plainStyle: CaptionStyle = { var d = CaptionStyle(); d.shadow = track.style.shadow; return d }()
+            // Reset puts the look back as captions first had it; the shadow and the place have their own Reset.
+            let plainStyle: CaptionStyle = {
+                var d = CaptionStyle()
+                d.shadow = track.style.shadow; d.x = track.style.x; d.y = track.style.y
+                return d
+            }()
             InspectorSection("Style", menu: SectionMenu(reset: track.style == plainStyle ? nil : {
                 model.setCaptionStyle { $0 = plainStyle }
             }, resettable: true)) {
@@ -168,15 +172,6 @@ struct InspectorView: View {
                              let r = (v * 10).rounded() / 10
                              model.setCaptionStyle(live: true) { $0.tracking = r == 0 ? nil : r }
                          })
-                ParamRow(icon: .symbol("arrow.up.and.down"), label: "Position", value: track.style.y * 100, range: 10...95,
-                         format: { "\(Int($0.rounded()))%" },
-                         onEditing: done,
-                         onChange: { v in model.setCaptionStyle(live: true) { $0.y = (v / 100 * 1000).rounded() / 1000 } })
-                ParamRow(icon: .symbol("arrow.left.and.right"), label: "Across", value: track.style.across * 100, range: 0...100,
-                         format: { "\(Int($0.rounded()))%" },
-                         onEditing: done,
-                         onChange: { v in model.setCaptionStyle(live: true) { $0.x = v.rounded() == (CaptionStyle.restingAcross($0.alignment) * 100).rounded() ? nil : v.rounded() / 100 } })
-                    .help("Where the captions sit across the frame: the middle of centred captions, the edge of left or right ones")
                 titleRow("Align", icon: "text.aligncenter") {
                     Segments(options: ["Left", "Center", "Right"], selected: CaptionAlign.allCases.firstIndex(of: track.style.alignment) ?? 1) { i in
                         model.setCaptionStyle { $0.align = i == 1 ? nil : CaptionAlign.allCases[i] }
@@ -208,6 +203,25 @@ struct InspectorView: View {
                 }
             }
             captionShadowSection(track.style, done: done)
+            captionTransformSection(track.style, done: done)
+        }
+    }
+
+    /// Where the captions sit, in pixels from where they start (low in the frame, at the margin when aligned left or
+    /// right), as a title's Transform. Dragging them in the viewer does the same.
+    @ViewBuilder private func captionTransformSection(_ style: CaptionStyle, done: @escaping (Bool) -> Void) -> some View {
+        let w = Double(model.project.width), h = Double(model.project.height)
+        let restX = CaptionStyle.restingAcross(style.alignment), restY = CaptionStyle().y
+        let moved = style.x != nil || abs(style.y - restY) > 1e-6
+        InspectorSection("Transform", menu: SectionMenu(reset: moved ? { model.setCaptionStyle { $0.x = nil; $0.y = restY } } : nil,
+                                                        resettable: true),
+                         collapsedByDefault: true, marked: moved) {
+            ParamRow(icon: .symbol("arrow.left.and.right"), label: "X", value: (style.across - restX) * w, range: -restX * w...(1 - restX) * w,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in model.setCaptionStyle(live: true) { $0.x = v.rounded() == 0 ? nil : restX + v.rounded() / w } })
+            ParamRow(icon: .symbol("arrow.up.and.down"), label: "Y", value: (style.y - restY) * h, range: (0.1 - restY) * h...(0.95 - restY) * h,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in model.setCaptionStyle(live: true) { $0.y = restY + v.rounded() / h } })
         }
     }
 
