@@ -489,7 +489,7 @@ struct InspectorView: View {
                         Button("Flat") { effect(ids) { $0.eq = Equalizer() } }
                         Divider()
                         ForEach(Equalizer.Preset.allCases, id: \.self) { preset in
-                            Button(preset.title) { effect(ids) { $0.eq = preset.equalizer } }.help(preset.about)
+                            Button(preset.title) { effect(ids) { $0.eq = preset.equalizer } }
                         }
                     }
                     ForEach([("Bass", "speaker.wave.1", \Equalizer.bass), ("Mid", "speaker.wave.2", \Equalizer.mid),
@@ -502,7 +502,6 @@ struct InspectorView: View {
                         Segments(options: ["Off", "On"], selected: e.cutRumble ? 1 : 0) { i in effect(ids) { $0.eq?.cutRumble = i == 1 } }
                             .frame(width: 150)
                     }
-                    .help("Takes out low hum, wind and traffic rumble")
                 }
                 .opacity(e.on ? 1 : 0.5)
             }

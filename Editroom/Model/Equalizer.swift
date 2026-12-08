@@ -11,32 +11,22 @@ struct Equalizer: Codable, Hashable {
     }
 
     enum Preset: String, CaseIterable {
-        case clearerVoice, musicUnderVoice, fuller, crisper, phoneCall
+        case clearerVoice, backgroundMusic, fuller, crisper, phoneCall
 
         var title: String {
             switch self {
             case .clearerVoice: "Clearer Voice"
-            case .musicUnderVoice: "Music Under Voice"
+            case .backgroundMusic: "Background Music"
             case .phoneCall: "Phone Call"
             case .fuller: "Fuller"
             case .crisper: "Crisper"
             }
         }
 
-        var about: String {
-            switch self {
-            case .clearerVoice: "Less boom, more clarity in speech"
-            case .musicUnderVoice: "Makes room for talking over music"
-            case .phoneCall: "Thin, tinny phone sound"
-            case .fuller: "Warmer and softer"
-            case .crisper: "Brighter and airier"
-            }
-        }
-
         var equalizer: Equalizer {
             switch self {
             case .clearerVoice: Equalizer(-2, 1.5, 2.5, cutRumble: true)
-            case .musicUnderVoice: Equalizer(1, -4, 1.5)
+            case .backgroundMusic: Equalizer(1, -4, 1.5)
             case .phoneCall: Equalizer(-12, 4, -12, cutRumble: true)
             case .fuller: Equalizer(3, -1, -3)
             case .crisper: Equalizer(-1, 1, 4)
