@@ -2332,9 +2332,6 @@ final class EditorModel: ObservableObject {
         var h = Hasher()
         h.combine(project.captionedClips)
         h.combine(project.captionFixes)
-        // The style decides how long a caption is and how long it stays (to the end of the sequence, for the last).
-        h.combine(project.captions?.style)
-        h.combine(project.duration)
         h.combine(transcriptVersion)
         // Which of their files have loaded: a project just opened has none yet, and its captions come in as they do.
         for c in project.captionedClips { h.combine(c.assetID.map { media.soundURL($0) != nil } ?? false) }

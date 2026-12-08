@@ -135,7 +135,11 @@ struct InspectorView: View {
                 }
             }
             let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
-            InspectorSection("Style") {
+            // Reset puts the look back as captions first had it; the shadow has its own Reset.
+            let plainStyle: CaptionStyle = { var d = CaptionStyle(); d.shadow = track.style.shadow; return d }()
+            InspectorSection("Style", menu: SectionMenu(reset: track.style == plainStyle ? nil : {
+                model.setCaptionStyle { $0 = plainStyle }
+            }, resettable: true)) {
                 titleRow("Font", icon: "textformat") {
                     FontPicker(selection: track.style.fontName ?? "") { family in
                         model.setCaptionStyle { $0.fontName = family.isEmpty ? nil : family }
@@ -179,6 +183,13 @@ struct InspectorView: View {
                     }
                     .frame(width: 150)
                 }
+                titleRow("Words", icon: "text.word.spacing") {
+                    Segments(options: ["Together", "As said"], selected: track.style.reveals ? 1 : 0) { i in
+                        model.setCaptionStyle { $0.reveal = i == 1 ? true : nil }
+                    }
+                    .frame(width: 150)
+                }
+                .help("Show each caption whole, or each word as it's said")
                 captionColorRow("Text", icon: "textformat", on: nil, color: track.style.textColor) { s, c in s.textColor = c }
                 captionColorRow("Word highlight", icon: "highlighter", on: track.style.highlight, color: track.style.highlightColor,
                                 toggle: { $0.highlight.toggle() }) { s, c in s.highlightColor = c }
@@ -197,56 +208,14 @@ struct InspectorView: View {
                 }
             }
             captionShadowSection(track.style, done: done)
-            InspectorSection("Lines", collapsedByDefault: true, marked: track.style.lineChars != nil || track.style.lineHeight != nil) {
-                // All the way down is automatic: lines as wide as the frame allows, at the font's own height.
-                ParamRow(icon: .symbol("text.justify.left"), label: "Longest", value: Double(track.style.lineChars ?? 3), range: 3...60,
-                         format: { $0.rounded() < 4 ? "Auto" : "\(Int($0.rounded()))" },
-                         onEditing: done,
-                         onChange: { v in model.setCaptionStyle(live: true) { $0.lineChars = v.rounded() < 4 ? nil : Int(v.rounded()) } })
-                    .help("The most letters on a line. Auto fills the frame's width.")
-                ParamRow(icon: .symbol("arrow.up.and.down.text.horizontal"), label: "Height", value: (track.style.lineHeight ?? 0.49) * 100, range: 49...200,
-                         format: { $0.rounded() < 50 ? "Auto" : "\(Int($0.rounded()))%" },
-                         onEditing: done,
-                         onChange: { v in model.setCaptionStyle(live: true) { $0.lineHeight = v.rounded() < 50 ? nil : v.rounded() / 100 } })
-                    .help("From one line to the next, as a share of the type's size. Auto is the font's own.")
-            }
-            InspectorSection("Timing", collapsedByDefault: true,
-                             marked: track.style.reveals || track.style.phraseChars != nil || track.style.phraseSeconds != nil || track.style.stays > 0) {
-                titleRow("Words", icon: "text.word.spacing") {
-                    Segments(options: ["Together", "As said"], selected: track.style.reveals ? 1 : 0) { i in
-                        model.setCaptionStyle { $0.reveal = i == 1 ? true : nil }
-                    }
-                    .frame(width: 150)
-                }
-                ParamRow(icon: .symbol("character.cursor.ibeam"), label: "Length", value: Double(track.style.maxChars), range: 8...80,
-                         format: { "\(Int($0.rounded()))" },
-                         onEditing: done,
-                         onChange: { v in model.setCaptionStyle(live: true) { $0.phraseChars = Int(v.rounded()) == 26 ? nil : Int(v.rounded()) } })
-                    .help("The most letters in one caption")
-                ParamRow(icon: .symbol("timer"), label: "Longest", value: track.style.maxSeconds, range: 0.5...8, step: 0.1,
-                         format: { String(format: "%.1f s", $0) },
-                         onEditing: done,
-                         onChange: { v in
-                             let r = (v * 10).rounded() / 10
-                             model.setCaptionStyle(live: true) { $0.phraseSeconds = r == 2.6 ? nil : r }
-                         })
-                    .help("The longest one caption's words run")
-                ParamRow(icon: .symbol("hourglass"), label: "Hold", value: track.style.stays, range: 0...5, step: 0.1,
-                         format: { $0 < 0.05 ? "Off" : String(format: "%.1f s", $0) },
-                         onEditing: done,
-                         onChange: { v in
-                             let r = (v * 10).rounded() / 10
-                             model.setCaptionStyle(live: true) { $0.linger = r == 0 ? nil : r }
-                         })
-                    .help("How long a caption stays after its last word, until the next one starts")
-            }
         }
     }
 
     /// The captions' drop shadow, as a title's: on or off with its eye. Folded until it's used.
     @ViewBuilder private func captionShadowSection(_ style: CaptionStyle, done: @escaping (Bool) -> Void) -> some View {
         let sh = style.shadow ?? TextShadow(on: false)
-        InspectorSection("Shadow", collapsedByDefault: true, marked: style.showsShadow,
+        InspectorSection("Shadow", menu: SectionMenu(reset: style.shadow == nil ? nil : { model.setCaptionStyle { $0.shadow = nil } }, resettable: true),
+                         collapsedByDefault: true, marked: style.showsShadow,
                          accessory: AnyView(CaptionEye(on: sh.on) {
                              model.setCaptionStyle { s in
                                  var v = s.shadow ?? TextShadow(on: false)

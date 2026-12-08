@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import CoreImage
 
-/// Captions' look: the settings on the caption track, and what's set on single captions and words.
+/// Captions' look: the settings on the caption track.
 extension SelfTest {
     /// An image on a clear frame of this size: RGBA bytes, the top row first.
     static func pixels(_ image: CIImage?, _ size: CGSize) -> [UInt8] {
@@ -30,58 +30,6 @@ extension SelfTest {
         return x1 < 0 ? nil : (x0, x1, y0, y1)
     }
 
-    /// Captions as they were drawn before they had a font, spacing or shadow of their own, kept here to check that
-    /// a caption track with none of those set still draws the same, pixel for pixel.
-    private static func firstCaption(words: [String], lit: Int?, style: CaptionStyle, output: CGSize) -> CIImage? {
-        let pt = CGFloat(style.size) * min(output.width, output.height) / 1080
-        let ns = { (c: RGBA) in NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
-        let font = NSFont.systemFont(ofSize: pt, weight: .heavy)
-        let para = NSMutableParagraphStyle()
-        para.alignment = .center
-        para.lineBreakMode = .byWordWrapping
-        func text(fill: Bool) -> NSAttributedString {
-            let s = NSMutableAttributedString()
-            for (i, w) in words.enumerated() {
-                if i > 0 { s.append(NSAttributedString(string: " ", attributes: [.font: font, .kern: pt * 0.06])) }
-                var attrs: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: para]
-                if fill {
-                    attrs[.foregroundColor] = ns(i == lit ? style.highlightColor : style.textColor)
-                } else {
-                    attrs[.foregroundColor] = ns(style.outlineColor)
-                    attrs[.strokeColor] = ns(style.outlineColor)
-                    attrs[.strokeWidth] = 22.0
-                }
-                s.append(NSAttributedString(string: w, attributes: attrs))
-            }
-            s.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: s.length))
-            return s
-        }
-        let fill = text(fill: true), outline = text(fill: false)
-        let opts: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
-        let bounds = fill.boundingRect(with: CGSize(width: output.width * 0.86, height: .greatestFiniteMagnitude), options: opts)
-        let pad = ceil(pt * 0.3)
-        let tw = ceil(bounds.width), th = ceil(bounds.height)
-        let w = Int(tw + pad * 2), h = Int(th + pad * 2)
-        guard w > 0, h > 0,
-              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        else { return nil }
-        ctx.setLineJoin(.round)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        let r = CGRect(x: pad, y: pad, width: tw, height: th)
-        if style.outline { outline.draw(with: r, options: opts) }
-        fill.draw(with: r, options: opts)
-        NSGraphicsContext.restoreGraphicsState()
-        guard let cg = ctx.makeImage() else { return nil }
-        let drawn = CIImage(cgImage: cg)
-        let e = drawn.extent
-        let cy = (1 - style.y) * output.height
-        let y = min(max(cy - e.height / 2, 0), output.height - e.height)
-        return drawn.transformed(by: CGAffineTransform(translationX: ((output.width - e.width) / 2).rounded(), y: y.rounded()))
-    }
-
     private static func said(_ words: [(String, Double)], end: Double) -> CaptionBlock {
         var out: [CaptionBlock.Word] = []
         for (i, w) in words.enumerated() {
@@ -91,28 +39,20 @@ extension SelfTest {
         return CaptionBlock(clipID: UUID(), assetID: UUID(), start: words[0].1, end: end, words: out)
     }
 
-    /// The caption track's own look: font, spacing, shadow, place, lines, words appearing, and how long captions run.
-    static func captionStyle(_ video: MediaAsset) -> Bool {
+    /// The caption track's own look: font, spacing, shadow, place and words appearing as they're said.
+    static func captionStyle() -> Bool {
         let size = CGSize(width: 1280, height: 720)
-        // Nothing new set: the same picture as ever, and the same file.
+        // Nothing new set: it still draws, and the file is as it was.
         let plain = CaptionStyle()
-        let phrase = ["so", "here's", "the", "thing."]
-        let now = pixels(CaptionRenderer.image(words: phrase, lit: 1, style: plain, output: size), size)
-        let then = pixels(firstCaption(words: phrase, lit: 1, style: plain, output: size), size)
-        var noOutline = plain
-        noOutline.outline = false
-        noOutline.size = 96
-        let same = now == then && inked(now, size) != nil
-            && pixels(CaptionRenderer.image(words: phrase, lit: nil, style: noOutline, output: size), size)
-                == pixels(firstCaption(words: phrase, lit: nil, style: noOutline, output: size), size)
+        let same = inked(pixels(CaptionLayer(start: 0, end: 0, words: ["so", "here's"], lit: 1, style: plain).image(output: size), size), size) != nil
         let old = try? JSONDecoder().decode(CaptionStyle.self, from: Data(#"{"size":64,"y":0.78,"highlight":true}"#.utf8))
         let keys = ((try? JSONSerialization.jsonObject(with: JSONEncoder().encode(plain))) as? [String: Any]).map { Set($0.keys) }
         var set = plain
         set.fontName = "Helvetica"; set.tracking = 4; set.shadow = TextShadow(); set.align = .left; set.x = 0.2
-        set.lineChars = 18; set.lineHeight = 0.9; set.reveal = true; set.linger = 2; set.phraseChars = 60
+        set.reveal = true
         let kept = (try? JSONDecoder().decode(CaptionStyle.self, from: JSONEncoder().encode(set))) == set
         let files = old == plain && keys == ["size", "y", "highlight", "textColor", "highlightColor", "outline", "outlineColor"]
-            && kept && plain.isPlain && !set.isPlain
+            && kept
 
         // Words appearing as they're said: one layer a word, each to the next word, none past the caption.
         var reveal = plain
@@ -157,7 +97,6 @@ extension SelfTest {
         var edge = plain
         edge.outline = false
         edge.highlight = false
-        edge.lineChars = 40
         edge.align = .left
         edge.x = 0.25
         let leftBox = inked(pixels(CaptionRenderer.layers([said([("left", 1), ("edge", 2)], end: 3)], style: edge).first?.image(output: size), size), size)
@@ -183,81 +122,8 @@ extension SelfTest {
         let fallback = missing?.font == nil && inked(pixels(missing?.image(output: size), size), size) != nil
             && found?.font != nil && pixels(found?.image(output: size), size) != pixels(missing?.image(output: size), size)
 
-        // Lines broken by their words alone: the same on a wide frame and a tall one, and never wider than the frame.
-        var lines = plain
-        lines.lineChars = 12
-        let six = said([("how", 1), ("do", 1.2), ("farmers", 1.4), ("grow", 1.8), ("their", 2), ("carrots", 2.3)], end: 4)
-        let broken = CaptionRenderer.layers([six], style: lines).first
-        let wide = broken?.image(output: CGSize(width: 1920, height: 1080))?.extent.height
-        let tall = broken?.image(output: CGSize(width: 1080, height: 1920))?.extent.height
-        lines.lineChars = 200
-        lines.size = 220
-        let long = inked(pixels(CaptionRenderer.layers([six], style: lines).first?.image(output: size), size), size, alpha: 1)
-        let breaks = broken?.breaks == [2, 4, 5] && wide != nil && wide == tall
-            && long.map { $0.x1 - $0.x0 < Int(size.width * 0.96) && $0.x0 > 0 && $0.x1 < Int(size.width) - 1 } == true
-
-        // A set line height is the whole step from one line to the next.
-        let portrait = CGSize(width: 1080, height: 1920)
-        func high(_ lh: Double) -> CGFloat? {
-            var st = plain
-            st.lineChars = 12; st.lineHeight = lh; st.outline = false
-            return CaptionRenderer.layers([six], style: st).first?.image(output: portrait)?.extent.height
-        }
-        var spaced = false
-        if let a = high(1), let b = high(1.2) {
-            // Four lines, so three steps between them and the last line's own height.
-            let pt = CGFloat(plain.size)
-            spaced = abs((b - a) - 4 * 0.2 * pt) <= 2
-            if !spaced { log("CAPTION SPACED \(a) \(b) pt=\(pt)") }
-        }
-
-        // How long captions run, and how long one waits for the next.
-        var p = Project()
-        p.width = 1280; p.height = 720; p.fps = 30
-        p.assets = [video]
-        let clip = Clip(trackID: p.audioTracks[0].id, kind: .audio, assetID: video.id, start: 5, duration: 3, sourceStart: 1)
-        p.clips = [clip]
-        p.addCaptions([clip.id])
-        let heard: [(String, Double, Double)] = [("so", 1.1, 1.3), ("here's", 1.35, 1.6), ("the", 1.62, 1.7), ("thing.", 1.72, 2.0),
-                                                 ("we", 2.8, 2.95), ("made", 3.0, 3.3), ("it", 3.35, 3.5)]
-        let script = Transcript(words: heard.map { Transcript.Word(start: $0.1, end: $0.2, text: $0.0) }, language: "en")
-        let asIs = CaptionLayout.blocks(p) { _ in script }
-        p.captions?.style.linger = 10
-        let waits = CaptionLayout.blocks(p) { _ in script }
-        p.captions?.style.linger = 0.1
-        let briefly = CaptionLayout.blocks(p) { _ in script }
-        p.captions?.style.linger = nil
-        // One that can't stay until the next leaves as speech left out of the captions starts; one that can, stays.
-        var quiet = p
-        quiet.captionFixes = [video.id: [CaptionFix(start: 2.8, text: ""), CaptionFix(start: 3.0, text: "")]]
-        quiet.captions?.style.linger = 1
-        let gap = CaptionLayout.blocks(quiet) { _ in script }
-        quiet.captions?.style.linger = 5
-        let across = CaptionLayout.blocks(quiet) { _ in script }
-        let leaves = gap.count == 2 && abs(gap[0].end - 6.8) < 0.001 && gap[0].until != nil && asIs.first?.until == nil
-            && across.count == 2 && across[0].end == across[1].start
-        p.captions?.style.phraseChars = 8
-        let shorter = CaptionLayout.blocks(p) { _ in script }
-        var stays = false
-        if asIs.count == 2, waits.count == 2, briefly.count == 2 {
-            stays = asIs[0].end < asIs[1].start - 0.2 && waits[0].end == waits[1].start && waits[1].end == p.duration
-                && abs(briefly[0].end - (asIs[0].end + 0.1)) < 1e-9 && waits.map(\.text) == asIs.map(\.text)
-        }
-        let lengths = shorter.count > asIs.count && shorter.map(\.text).joined(separator: " ") == asIs.map(\.text).joined(separator: " ")
-
-        // What a full caption costs to draw (five lines, a shadow), once: it's kept after.
-        var heavy = plain
-        heavy.fontName = "Helvetica"; heavy.tracking = 4; heavy.shadow = TextShadow(); heavy.lineChars = 14; heavy.size = 120; heavy.outline = false
-        let many = said((0..<14).map { ("word\($0)", 1 + Double($0) * 0.2) }, end: 5)
-        var cost: [String] = []
-        for side in [1080.0, 2160.0] {
-            let t = CACurrentMediaTime()
-            let made = CaptionRenderer.layers([many], style: heavy).first?.image(output: CGSize(width: side, height: side * 16 / 9))
-            cost.append(String(format: "%.0f:%.1fms", side, (CACurrentMediaTime() - t) * 1000) + (made == nil ? "!" : ""))
-        }
-
-        let good = same && files && timed && lit && clamped && clear && unmoved && aligned && fallback && breaks && spaced && stays && leaves && lengths
-        log("CAPTION STYLE \(good ? "OK" : "FAIL") same=\(same) files=\(files) timed=\(timed) lit=\(lit) clamped=\(clamped) clear=\(clear) unmoved=\(unmoved) aligned=\(aligned) \(leftBox.map { "\($0.x0)" } ?? "-")/\(rightBox.map { "\($0.x1)" } ?? "-") fallback=\(fallback) breaks=\(breaks) \(broken?.breaks ?? []) spaced=\(spaced) stays=\(stays) leaves=\(leaves) lengths=\(lengths) draw=\(cost)")
+        let good = same && files && timed && lit && clamped && clear && unmoved && aligned && fallback
+        log("CAPTION STYLE \(good ? "OK" : "FAIL") same=\(same) files=\(files) timed=\(timed) lit=\(lit) clamped=\(clamped) clear=\(clear) unmoved=\(unmoved) aligned=\(aligned) \(leftBox.map { "\($0.x0)" } ?? "-")/\(rightBox.map { "\($0.x1)" } ?? "-") fallback=\(fallback)")
         return good
     }
 

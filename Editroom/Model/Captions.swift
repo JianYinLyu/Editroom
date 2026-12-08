@@ -35,18 +35,8 @@ struct CaptionStyle: Codable, Hashable {
     var align: CaptionAlign?
     /// Where the captions sit across the frame, as a fraction; nil is the middle, or the margin on the side they're aligned to.
     var x: Double?
-    /// The longest line, in characters. Lines then break by their words alone, the same on every frame shape;
-    /// nil wraps at the frame's width.
-    var lineChars: Int?
-    /// The distance from one line to the next, as a multiple of the size; nil is the font's own.
-    var lineHeight: Double?
     /// Words appear as they're said, the caption filling in.
     var reveal: Bool?
-    /// The longest caption, in characters and seconds; nil is 26 and 2.6.
-    var phraseChars: Int?
-    var phraseSeconds: Double?
-    /// How long a caption may stay up waiting for the next one, in seconds; nil is not at all.
-    var linger: Double?
 
     static let sizeRange = 28.0...400.0
     static let trackingRange = -50.0...100.0
@@ -58,15 +48,7 @@ struct CaptionStyle: Codable, Hashable {
     /// a full-width line leaves.
     static func restingAcross(_ align: CaptionAlign) -> Double { align == .left ? 0.07 : align == .right ? 0.93 : 0.5 }
     var reveals: Bool { reveal == true }
-    var maxChars: Int { max(4, phraseChars ?? CaptionLayout.maxChars) }
-    var maxSeconds: Double { max(0.3, phraseSeconds ?? CaptionLayout.maxSeconds) }
-    var stays: Double { max(0, linger ?? 0) }
     var showsShadow: Bool { shadow?.on == true }
-    /// Nothing set that changes how a caption is drawn: the look captions have always had.
-    var isPlain: Bool {
-        (fontName ?? "").isEmpty && bold == nil && tracking == nil && !showsShadow && alignment == .center && x == nil
-            && lineChars == nil && lineHeight == nil && !reveals
-    }
 
     init() {}
 
@@ -86,12 +68,7 @@ struct CaptionStyle: Codable, Hashable {
         shadow = try c.decodeIfPresent(TextShadow.self, forKey: .shadow)
         align = try c.decodeIfPresent(CaptionAlign.self, forKey: .align)
         x = try c.decodeIfPresent(Double.self, forKey: .x)
-        lineChars = try c.decodeIfPresent(Int.self, forKey: .lineChars)
-        lineHeight = try c.decodeIfPresent(Double.self, forKey: .lineHeight)
         reveal = try c.decodeIfPresent(Bool.self, forKey: .reveal)
-        phraseChars = try c.decodeIfPresent(Int.self, forKey: .phraseChars)
-        phraseSeconds = try c.decodeIfPresent(Double.self, forKey: .phraseSeconds)
-        linger = try c.decodeIfPresent(Double.self, forKey: .linger)
     }
 }
 
@@ -127,8 +104,6 @@ struct CaptionBlock: Hashable, Identifiable {
     var start: Double
     var end: Double
     var words: [Word]
-    /// When speech left out of the captions starts after this one's last word, before the clip's next caption.
-    var until: Double? = nil
 
     var text: String { words.map(\.text).joined(separator: " ") }
 
@@ -221,33 +196,21 @@ enum CaptionLayout {
 
     static func blocks(_ project: Project, transcript: (MediaAsset) -> Transcript?) -> [CaptionBlock] {
         var out: [CaptionBlock] = []
-        let style = project.captions?.style ?? CaptionStyle()
         for clip in project.captionedClips {
             guard let asset = project.asset(clip.assetID), let script = transcript(asset), !script.isEmpty else { continue }
-            out += blocks(for: clip, asset: asset, words: script.words, fixes: project.captionFixes?[asset.id] ?? [], style: style)
+            out += blocks(for: clip, asset: asset, words: script.words, fixes: project.captionFixes?[asset.id] ?? [])
         }
         out.sort { $0.start < $1.start }
         // Overlapping speech (two people at once): each caption gives way to the next.
         for i in out.indices.dropLast() where out[i].end > out[i + 1].start {
             out[i].end = max(out[i].start + 0.05, out[i + 1].start)
         }
-        // Staying up for the next caption, across a gap between clips too, never past the end.
-        if style.stays > 0 {
-            let last = project.duration
-            for i in out.indices {
-                let next = i + 1 < out.count ? out[i + 1].start : last
-                var end = max(out[i].end, min(next, out[i].end + style.stays))
-                // One that can't stay until the next leaves when speech that isn't captioned starts, not part-way into it.
-                if end < next, let until = out[i].until { end = min(end, max(until, out[i].words.last?.end ?? until)) }
-                out[i].end = max(end, out[i].start + 0.05)
-            }
-        }
         return out
     }
 
     /// A run of talking cut into even phrases: as many as keep each within `maxChars` and `maxSeconds`,
     /// each cut at the word nearest an even share (a little nearer after a comma).
-    private static func phrases(_ run: [CaptionBlock.Word], maxChars: Int, maxSeconds: Double) -> [[CaptionBlock.Word]] {
+    private static func phrases(_ run: [CaptionBlock.Word]) -> [[CaptionBlock.Word]] {
         guard let first = run.first, let last = run.last else { return [] }
         // Characters up to the end of each word.
         var ends: [Int] = []
@@ -286,16 +249,13 @@ enum CaptionLayout {
         return out
     }
 
-    private static func blocks(for clip: Clip, asset: MediaAsset, words: [Transcript.Word], fixes: [CaptionFix],
-                               style: CaptionStyle) -> [CaptionBlock] {
+    private static func blocks(for clip: Clip, asset: MediaAsset, words: [Transcript.Word], fixes: [CaptionFix]) -> [CaptionBlock] {
         let s0 = clip.sourceStart, s1 = s0 + clip.sourceLength
         let at = { (s: Double) in min(clip.end, max(clip.start, clip.start + clip.timelineSpan(from: s0, to: s))) }
         // The words heard in the clip (most of the word inside it), on the timeline, with any fixes. A word
         // joined to the one before lends it its time.
         var entries: [CaptionBlock.Word] = []
         var previous: Double?
-        // Where words left out of the captions start, on the timeline.
-        var leftOut: [Double] = []
         for w in words {
             let mid = (w.start + w.end) / 2
             guard mid >= s0, mid < s1 else { continue }
@@ -310,7 +270,6 @@ enum CaptionLayout {
                 continue
             }
             let text = fix?.text ?? w.text
-            if fix != nil, text.trimmingCharacters(in: .whitespaces).isEmpty, b > a { leftOut.append(a) }
             guard !text.trimmingCharacters(in: .whitespaces).isEmpty, b > a else { continue }
             entries.append(CaptionBlock.Word(start: a, end: b, text: text, source: w.start, covers: [w.start]))
         }
@@ -340,7 +299,7 @@ enum CaptionLayout {
                 runs.append([w])
             }
         }
-        let groups = runs.flatMap { phrases($0, maxChars: style.maxChars, maxSeconds: style.maxSeconds) }
+        let groups = runs.flatMap(phrases)
 
         var out: [CaptionBlock] = []
         for (i, g) in groups.enumerated() {
@@ -348,8 +307,7 @@ enum CaptionLayout {
             // Held a moment after the last word, never into the next caption or past the clip.
             let next = i + 1 < groups.count ? groups[i + 1][0].start : clip.end
             let end = min(next, clip.end, max(last.end + 0.25, first.start + 0.6))
-            out.append(CaptionBlock(clipID: clip.id, assetID: asset.id, start: first.start, end: max(end, last.end), words: g,
-                                    until: leftOut.first { $0 >= last.start && $0 < next }))
+            out.append(CaptionBlock(clipID: clip.id, assetID: asset.id, start: first.start, end: max(end, last.end), words: g))
         }
         return out
     }

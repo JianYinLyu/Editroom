@@ -91,7 +91,7 @@ enum MCPTools {
                   "around": num("The speed before and after (default 1)."),
                   "remove": ["type": "boolean", "description": "Take the clip's ramp away (its speed stays)."]],
                  required: ["clip_id"]),
-            tool("set_captions", "Set captions", "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, every clip of people talking is captioned (sound from video files and voiceover tracks, not music). Also sets the look every caption shares (font, size, colors, shadow, where they sit, how lines break, how long a caption runs), and with edit fixes captions: a misheard word, a name spelled right, or a caption taken out. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions.",
+            tool("set_captions", "Set captions", "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, every clip of people talking is captioned (sound from video files and voiceover tracks, not music). Also sets the look every caption shares (font, size, colors, shadow, where they sit, words appearing as they're said), and with edit fixes captions: a misheard word, a name spelled right, or a caption taken out. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions.",
                  ["clip_ids": ["type": "array", "items": ["type": "string"], "description": "Clips whose speech to caption (or un-caption with remove)."],
                   "remove": ["type": "boolean", "description": "Take captions off instead."],
                   "size": num("Text size, 28...400, in points for a frame 1080 pixels on its shorter side (default 64)."),
@@ -112,12 +112,7 @@ enum MCPTools {
                   "shadow_angle": num("Which way it falls, degrees clockwise from straight up: 90 right, 180 down (default 180; turns the shadow on)."),
                   "align": str("left, center (default) or right."),
                   "x": num("Where they sit across the frame, 0 (left) to 1 (right): the middle of centered captions, the edge of left or right ones (default 0.5, or 0.07 for left and 0.93 for right)."),
-                  "line_chars": num("The most letters on a line, 4...60; 0 for automatic (as wide as the frame allows)."),
-                  "line_height": num("From one line to the next, as a multiple of the size, 0.5...2; 0 for the font's own."),
                   "reveal": ["type": "boolean", "description": "Each word appears as it's said, instead of the whole caption at once (default false)."],
-                  "caption_chars": num("The most letters in one caption, 8...80 (default 26)."),
-                  "caption_seconds": num("The longest one caption's words run, 0.5...8 (default 2.6)."),
-                  "hold": num("Seconds a caption stays after its last word, until the next one starts, 0...5 (default 0)."),
                   "hidden": ["type": "boolean", "description": "Hide or show the caption track (hidden captions aren't exported)."],
                   "edit": ["type": "array", "description": "Captions to change, each found by a timeline time inside it (as set_captions or get_project return them): the words it should say, or \"\" to take it out. The caption keeps its time.",
                            "items": ["type": "object", "properties": ["at": ["type": "number", "description": "Timeline seconds inside the caption."],
@@ -944,12 +939,7 @@ enum MCPTools {
         }
         if s.alignment != .center { d["align"] = s.alignment.rawValue }
         if let v = s.x { d["x"] = round3(v) }
-        if let v = s.lineChars { d["line_chars"] = v }
-        if let v = s.lineHeight { d["line_height"] = round3(v) }
         if s.reveals { d["reveal"] = true }
-        if let v = s.phraseChars { d["caption_chars"] = v }
-        if let v = s.phraseSeconds { d["caption_seconds"] = round3(v) }
-        if s.stays > 0 { d["hold"] = round3(s.stays) }
         return d
     }
 
@@ -991,12 +981,7 @@ enum MCPTools {
             steps.append { $0.align = a == .center ? nil : a }
         }
         if let v = double(args["x"]) { steps.append { $0.x = v == CaptionStyle.restingAcross($0.alignment) ? nil : v.clamped(to: 0...1) } }
-        if let v = double(args["line_chars"]) { steps.append { $0.lineChars = v < 1 ? nil : Int(v).clamped(to: 4...60) } }
-        if let v = double(args["line_height"]) { steps.append { $0.lineHeight = v <= 0 ? nil : v.clamped(to: 0.5...2) } }
         if let v = args["reveal"] as? Bool { steps.append { $0.reveal = v ? true : nil } }
-        if let v = double(args["caption_chars"]) { steps.append { $0.phraseChars = Int(v).clamped(to: 8...80) } }
-        if let v = double(args["caption_seconds"]) { steps.append { $0.phraseSeconds = v.clamped(to: 0.5...8) } }
-        if let v = double(args["hold"]) { steps.append { $0.linger = v <= 0 ? nil : v.clamped(to: 0...5) } }
         return { s in for step in steps { step(&s) } }
     }
 }
