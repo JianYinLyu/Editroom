@@ -169,26 +169,28 @@ enum CompositionBuilder {
                         shown.sourceStart = clip.sourceTime(at: shown.start)
                         hash(shown, media: media, into: &hasher)
                         let limit = Int(max(canvas.width, canvas.height).rounded())
-                        let fills = asset.height > 0 && canvas.height > 0 && abs((Double(asset.width) / Double(asset.height)) / Double(canvas.width / canvas.height) - 1) < 0.005
+                        let fills = !rt.hasAlpha && asset.height > 0 && canvas.height > 0 && abs((Double(asset.width) / Double(asset.height)) / Double(canvas.width / canvas.height) - 1) < 0.005
                         layers.append(RenderLayer(clip: clip, source: .reversed(frames, rt.orientation, limit: limit, clock: SourceClock(shown), length: length),
                                                   cube: GradeBaker.cube(for: clip.grade, log: rt.sourceColor.isLog), color: rt.sourceColor, plan: plan,
                                                   scrub: rt.sourceColor.isStandard ? ScrubSource(asset: id, clock: SourceClock(shown), reversedLength: length) : nil,
-                                                  fillsCanvas: fills))
-                    case .video where clip.assetID.flatMap { media.runtimes[$0] }.map { hdr ? !$0.sourceColor.isHDR : !$0.sourceColor.isStandard } == true:
+                                                  fillsCanvas: fills, hasAlpha: rt.hasAlpha))
+                    case .video where clip.assetID.flatMap { media.runtimes[$0] }.map { $0.hasAlpha || (hdr ? !$0.sourceColor.isHDR : !$0.sourceColor.isStandard) } == true:
                         // Read from the file as it plays, so the compositor gets the file's own pixels; no composition
-                        // track needed. An SDR project: HDR and Log. An HDR project: SDR and Log.
-                        guard let id = clip.assetID, let rt = media.runtimes[id], let frames = rt.reverseFrames else { continue }
+                        // track needed. Alpha uses RGB here because composition tracks negotiate opaque YUV.
+                        // An SDR project: HDR and Log. An HDR project: SDR and Log.
+                        guard let id = clip.assetID, let rt = media.runtimes[id],
+                              let frames = hdr && rt.sourceColor.isHDR ? rt.hdrFrames : rt.reverseFrames else { continue }
                         var shown = clip
                         shown.start -= plan.leadIn
                         if !clip.isFreeze { shown.sourceStart = clip.sourceTime(at: shown.start) }
                         hash(shown, media: media, into: &hasher)
                         let limit = Int(max(canvas.width, canvas.height).rounded())
                         let asset = project.asset(id)
-                        let fills = asset.map { $0.height > 0 && canvas.height > 0 && abs((Double($0.width) / Double($0.height)) / Double(canvas.width / canvas.height) - 1) < 0.005 } ?? false
+                        let fills = !rt.hasAlpha && (asset.map { $0.height > 0 && canvas.height > 0 && abs((Double($0.width) / Double($0.height)) / Double(canvas.width / canvas.height) - 1) < 0.005 } ?? false)
                         layers.append(RenderLayer(clip: clip, source: .decoded(frames, rt.orientation, limit: limit, clock: SourceClock(shown)),
                                                   cube: GradeBaker.cube(for: clip.grade, log: rt.sourceColor.isLog), color: rt.sourceColor, plan: plan,
                                                   scrub: rt.sourceColor.isStandard ? ScrubSource(asset: id, clock: SourceClock(shown)) : nil,
-                                                  fillsCanvas: fills))
+                                                  fillsCanvas: fills, hasAlpha: rt.hasAlpha))
                     case .video:
                         guard let id = clip.assetID, let rt = media.runtimes[id], let src = rt.videoTrack else { continue }
                         let lane = index % 2

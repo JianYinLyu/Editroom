@@ -101,13 +101,15 @@ final class ScrubCache {
     /// Reads the file through once, start to end (much faster than seeking), keeping a frame every tenth
     /// of a second.
     nonisolated static func build(_ url: URL, duration: Double) async -> Store? {
-        let file = folder.appendingPathComponent(ReverseAudio.cacheName(for: url) + ".scrub709")
-        if let saved = load(file) { return saved }
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let alpha = track.hasMediaCharacteristic(.containsAlphaChannel)
+        // A separate name also invalidates older, opaque scrub frames for this file.
+        let file = folder.appendingPathComponent(ReverseAudio.cacheName(for: url) + (alpha ? ".scrub709alpha" : ".scrub709"))
+        if let saved = load(file) { return saved }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey as String: alpha ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         ])
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { return nil }
@@ -140,7 +142,7 @@ final class ScrubCache {
             var encoded: Data?
             while ends.count < count, Double(ends.count) / rate <= t + 0.5 / rate {
                 if encoded == nil {
-                    guard let frame = autoreleasepool(invoking: { encode(buffer) }) else {
+                    guard let frame = autoreleasepool(invoking: { encode(buffer, alpha: alpha) }) else {
                         try? FileManager.default.removeItem(at: partial)
                         return nil
                     }
@@ -204,7 +206,7 @@ final class ScrubCache {
         return Store(data: data, ranges: ranges)
     }
 
-    nonisolated private static func encode(_ buffer: CVPixelBuffer) -> Data? {
+    nonisolated private static func encode(_ buffer: CVPixelBuffer, alpha: Bool) -> Data? {
         let img = CIImage(cvPixelBuffer: buffer)
         let e = img.extent
         guard e.width > 0 else { return nil }
@@ -212,7 +214,7 @@ final class ScrubCache {
         let sized = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
         guard let cg = context.createCGImage(sized, from: sized.extent, format: .RGBA8, colorSpace: rec709) else { return nil }
         let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 1, nil) else { return nil }
+        guard let dest = CGImageDestinationCreateWithData(data, (alpha ? UTType.png : UTType.heic).identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return data as Data

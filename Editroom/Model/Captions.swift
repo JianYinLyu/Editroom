@@ -22,7 +22,33 @@ struct CaptionStyle: Codable, Hashable {
     var outline = true
     var outlineColor = RGBA.black
 
-    static let sizeRange = 28.0...140.0
+    // Everything below is nil until it's set, so a project that doesn't use it reads, draws and saves as before.
+    /// Font family; nil is the heavy system font.
+    var fontName: String?
+    /// With a font: its bold face (nil is bold).
+    var bold: Bool?
+    /// Space added between letters, as a percentage of the size, like a title's.
+    var tracking: Double?
+    /// A soft shadow under the letters, like a title's, in points of a frame 1080 pixels on its shorter side.
+    var shadow: TextShadow?
+    /// Which edge of the caption sits at `x`; nil is its middle.
+    var align: CaptionAlign?
+    /// Where the captions sit across the frame, as a fraction; nil is the middle, or the margin on the side they're aligned to.
+    var x: Double?
+    /// Words appear as they're said, the caption filling in.
+    var reveal: Bool?
+
+    static let sizeRange = 28.0...400.0
+    static let trackingRange = -50.0...100.0
+
+    var isBold: Bool { bold ?? true }
+    var alignment: CaptionAlign { align ?? .center }
+    var across: Double { x ?? Self.restingAcross(alignment) }
+    /// Where captions sit until they're moved: centred ones in the middle, left and right ones at the margin
+    /// a full-width line leaves.
+    static func restingAcross(_ align: CaptionAlign) -> Double { align == .left ? 0.07 : align == .right ? 0.93 : 0.5 }
+    var reveals: Bool { reveal == true }
+    var showsShadow: Bool { shadow?.on == true }
 
     init() {}
 
@@ -36,8 +62,17 @@ struct CaptionStyle: Codable, Hashable {
         highlightColor = try c.decodeIfPresent(RGBA.self, forKey: .highlightColor) ?? d.highlightColor
         outline = try c.decodeIfPresent(Bool.self, forKey: .outline) ?? d.outline
         outlineColor = try c.decodeIfPresent(RGBA.self, forKey: .outlineColor) ?? d.outlineColor
+        fontName = try c.decodeIfPresent(String.self, forKey: .fontName)
+        bold = try c.decodeIfPresent(Bool.self, forKey: .bold)
+        tracking = try c.decodeIfPresent(Double.self, forKey: .tracking)
+        shadow = try c.decodeIfPresent(TextShadow.self, forKey: .shadow)
+        align = try c.decodeIfPresent(CaptionAlign.self, forKey: .align)
+        x = try c.decodeIfPresent(Double.self, forKey: .x)
+        reveal = try c.decodeIfPresent(Bool.self, forKey: .reveal)
     }
 }
+
+enum CaptionAlign: String, Codable, CaseIterable { case left, center, right }
 
 /// A change to one word of a file's transcript, made on a caption: new text, or "" to leave it out.
 /// Kept by file, so a fix shows wherever that file is used.

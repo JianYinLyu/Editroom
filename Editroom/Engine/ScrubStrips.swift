@@ -88,7 +88,7 @@ final class ScrubStrips {
     }
 
     nonisolated private static func build(_ rt: MediaRuntime, duration: Double) async -> [Data]? {
-        let file = folder.appendingPathComponent(ReverseAudio.cacheName(for: rt.asset.url) + ".strip")
+        let file = folder.appendingPathComponent(ReverseAudio.cacheName(for: rt.asset.url) + (rt.hasAlpha ? ".stripalpha" : ".strip"))
         if let data = try? Data(contentsOf: file),
            let frames = try? PropertyListDecoder().decode([Data].self, from: data), !frames.isEmpty { return frames }
         let n = count(for: duration)
@@ -116,7 +116,9 @@ final class ScrubStrips {
     nonisolated private static func jpeg(_ image: CGImage) -> Data? {
         let out = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
+        // JPEG has no transparency: clear areas go black, as on the tile, not ImageIO's white.
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.78,
+                                                 kCGImageDestinationBackgroundColor: CGColor(gray: 0, alpha: 1)] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return out as Data
     }

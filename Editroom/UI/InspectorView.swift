@@ -134,15 +134,57 @@ struct InspectorView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            InspectorSection("Style") {
+            let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
+            // Reset puts the look back as captions first had it; the shadow and the place have their own Reset.
+            let plainStyle: CaptionStyle = {
+                var d = CaptionStyle()
+                d.shadow = track.style.shadow; d.x = track.style.x; d.y = track.style.y
+                return d
+            }()
+            InspectorSection("Style", menu: SectionMenu(reset: track.style == plainStyle ? nil : {
+                model.setCaptionStyle { $0 = plainStyle }
+            }, resettable: true)) {
+                titleRow("Font", icon: "textformat") {
+                    FontPicker(selection: track.style.fontName ?? "") { family in
+                        model.setCaptionStyle { $0.fontName = family.isEmpty ? nil : family }
+                    }
+                    .frame(width: 150)
+                }
+                titleRow("Weight", icon: "bold") {
+                    Segments(options: ["Regular", "Bold"], selected: track.style.isBold ? 1 : 0) { i in
+                        model.setCaptionStyle { $0.bold = i == 1 ? nil : false }
+                    }
+                    .frame(width: 150)
+                }
                 ParamRow(icon: .symbol("textformat.size"), label: "Size", value: track.style.size, range: CaptionStyle.sizeRange,
+                         logarithmic: true,
                          format: { "\(Int($0.rounded()))" },
-                         onEditing: { if !$0 { model.commitLive() } },
+                         onEditing: done,
                          onChange: { v in model.setCaptionStyle(live: true) { $0.size = v.rounded() } })
-                ParamRow(icon: .symbol("arrow.up.and.down"), label: "Position", value: track.style.y * 100, range: 10...95,
-                         format: { "\(Int($0.rounded()))%" },
-                         onEditing: { if !$0 { model.commitLive() } },
-                         onChange: { v in model.setCaptionStyle(live: true) { $0.y = (v / 100 * 1000).rounded() / 1000 } })
+                ParamRow(icon: .symbol("arrow.left.and.right.text.vertical"), label: "Tracking", value: track.style.tracking ?? 0,
+                         range: CaptionStyle.trackingRange, step: 0.5,
+                         format: { v in
+                             let r = (v * 10).rounded() / 10
+                             return r == r.rounded() ? "\(Int(r))%" : String(format: "%.1f%%", r)
+                         },
+                         onEditing: done,
+                         onChange: { v in
+                             let r = (v * 10).rounded() / 10
+                             model.setCaptionStyle(live: true) { $0.tracking = r == 0 ? nil : r }
+                         })
+                titleRow("Align", icon: "text.aligncenter") {
+                    Segments(options: ["Left", "Center", "Right"], selected: CaptionAlign.allCases.firstIndex(of: track.style.alignment) ?? 1) { i in
+                        model.setCaptionStyle { $0.align = i == 1 ? nil : CaptionAlign.allCases[i] }
+                    }
+                    .frame(width: 150)
+                }
+                titleRow("Words", icon: "text.word.spacing") {
+                    Segments(options: ["Together", "As said"], selected: track.style.reveals ? 1 : 0) { i in
+                        model.setCaptionStyle { $0.reveal = i == 1 ? true : nil }
+                    }
+                    .frame(width: 150)
+                }
+                .help("Show each caption whole, or each word as it's said")
                 captionColorRow("Text", icon: "textformat", on: nil, color: track.style.textColor) { s, c in s.textColor = c }
                 captionColorRow("Word highlight", icon: "highlighter", on: track.style.highlight, color: track.style.highlightColor,
                                 toggle: { $0.highlight.toggle() }) { s, c in s.highlightColor = c }
@@ -158,6 +200,49 @@ struct InspectorView: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.textDim)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            captionShadowSection(track.style, done: done)
+            captionTransformSection(track.style, done: done)
+        }
+    }
+
+    /// Where the captions sit, in pixels from where they start (low in the frame, at the margin when aligned left or
+    /// right), as a title's Transform. Dragging them in the viewer does the same.
+    @ViewBuilder private func captionTransformSection(_ style: CaptionStyle, done: @escaping (Bool) -> Void) -> some View {
+        let w = Double(model.project.width), h = Double(model.project.height)
+        let restX = CaptionStyle.restingAcross(style.alignment), restY = CaptionStyle().y
+        let moved = style.x != nil || abs(style.y - restY) > 1e-6
+        InspectorSection("Transform", menu: SectionMenu(reset: moved ? { model.setCaptionStyle { $0.x = nil; $0.y = restY } } : nil,
+                                                        resettable: true),
+                         collapsedByDefault: true, marked: moved) {
+            ParamRow(icon: .symbol("arrow.left.and.right"), label: "X", value: (style.across - restX) * w, range: -restX * w...(1 - restX) * w,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in model.setCaptionStyle(live: true) { $0.x = v.rounded() == 0 ? nil : restX + v.rounded() / w } })
+            ParamRow(icon: .symbol("arrow.up.and.down"), label: "Y", value: (style.y - restY) * h, range: (0.1 - restY) * h...(0.95 - restY) * h,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in model.setCaptionStyle(live: true) { $0.y = restY + v.rounded() / h } })
+        }
+    }
+
+    /// The captions' drop shadow, as a title's: on or off with its eye. Folded until it's used.
+    @ViewBuilder private func captionShadowSection(_ style: CaptionStyle, done: @escaping (Bool) -> Void) -> some View {
+        let sh = style.shadow ?? TextShadow(on: false)
+        InspectorSection("Shadow", menu: SectionMenu(reset: style.shadow == nil ? nil : { model.setCaptionStyle { $0.shadow = nil } }, resettable: true),
+                         collapsedByDefault: true, marked: style.showsShadow,
+                         accessory: AnyView(CaptionEye(on: sh.on) {
+                             model.setCaptionStyle { s in
+                                 var v = s.shadow ?? TextShadow(on: false)
+                                 v.on.toggle()
+                                 s.shadow = v
+                             }
+                         })) {
+            shadowRows(sh, done: done) { body in
+                model.setCaptionStyle(live: true) { s in
+                    var v = s.shadow ?? TextShadow()
+                    v.on = true
+                    body(&v)
+                    s.shadow = v
                 }
             }
         }
@@ -1242,24 +1327,30 @@ struct InspectorView: View {
                                  }
                              }
                          })) {
-            Group {
-                titleColorRow("Color", icon: "paintpalette", color: sh.color, dim: !sh.on) { col in set { $0.color = col } }
-                ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Opacity", value: sh.opacity * 100, range: 0...100,
-                         format: { "\(Int($0.rounded()))%" }, onEditing: done,
-                         onChange: { v in set { $0.opacity = v.rounded() / 100 } })
-                ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: sh.blur, range: 0...60,
-                         format: { "\(Int($0.rounded()))" }, onEditing: done,
-                         onChange: { v in set { $0.blur = v.rounded() } })
-                ParamRow(icon: .symbol("arrow.down"), label: "Distance", value: sh.distance, range: 0...60,
-                         format: { "\(Int($0.rounded()))" }, onEditing: done,
-                         onChange: { v in set { $0.distance = v.rounded() } })
-                ParamRow(icon: .symbol("angle"), label: "Angle", value: sh.angle ?? 180, range: 0...360,
-                         format: { "\(Int($0.rounded()))°" }, onEditing: done,
-                         onChange: { v in set { $0.angle = v.rounded() == 180 ? nil : v.rounded() } })
-                    .help("Which way the shadow falls: 0° up, 90° right, 180° down")
-            }
-            .opacity(sh.on ? 1 : 0.5)
+            shadowRows(sh, done: done, set: set)
         }
+    }
+
+    /// A drop shadow's rows, for a title or the captions: its colour, how strong, how soft, how far and which way.
+    private func shadowRows(_ sh: TextShadow, done: @escaping (Bool) -> Void,
+                            set: @escaping (@escaping (inout TextShadow) -> Void) -> Void) -> some View {
+        Group {
+            titleColorRow("Color", icon: "paintpalette", color: sh.color, dim: !sh.on) { col in set { $0.color = col } }
+            ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Opacity", value: sh.opacity * 100, range: 0...100,
+                     format: { "\(Int($0.rounded()))%" }, onEditing: done,
+                     onChange: { v in set { $0.opacity = v.rounded() / 100 } })
+            ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: sh.blur, range: 0...60,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in set { $0.blur = v.rounded() } })
+            ParamRow(icon: .symbol("arrow.down"), label: "Distance", value: sh.distance, range: 0...60,
+                     format: { "\(Int($0.rounded()))" }, onEditing: done,
+                     onChange: { v in set { $0.distance = v.rounded() } })
+            ParamRow(icon: .symbol("angle"), label: "Angle", value: sh.angle ?? 180, range: 0...360,
+                     format: { "\(Int($0.rounded()))°" }, onEditing: done,
+                     onChange: { v in set { $0.angle = v.rounded() == 180 ? nil : v.rounded() } })
+                .help("Which way the shadow falls: 0° up, 90° right, 180° down")
+        }
+        .opacity(sh.on ? 1 : 0.5)
     }
 
     /// A row in a title's sections: icon, name, then its control on the right.

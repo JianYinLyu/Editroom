@@ -17,6 +17,8 @@ final class MediaRuntime: @unchecked Sendable {
     var naturalSize = CGSize.zero
     /// How the picture is encoded: standard, HDR or Log.
     var sourceColor = SourceColor.standard
+    /// Transparent footage must keep its alpha and the video layers underneath it.
+    var hasAlpha = false
     /// The file's sound played backwards, once it's been made.
     var reversedAudio: (asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)?
     /// Its sound split for Voice Isolation (the voice, everything else), once it's been made.
@@ -362,6 +364,7 @@ final class MediaStore: ObservableObject {
                 info.fps = Double(rate)
                 rt.orientation = orientation(for: tf)
                 rt.sourceColor = SourceColor.of(t)
+                rt.hasAlpha = t.hasMediaCharacteristic(.containsAlphaChannel)
             } else if t.mediaType == .audio, rt.audioTrack == nil {
                 guard let (decodable, range, scale) = try? await t.load(.isDecodable, .timeRange, .naturalTimeScale),
                       decodable, range.duration.seconds > 0 else { continue }

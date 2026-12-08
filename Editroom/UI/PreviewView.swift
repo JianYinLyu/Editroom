@@ -175,6 +175,19 @@ struct PreviewView: View {
                 .gesture(
                     DragGesture(minimumDistance: 2, coordinateSpace: .named("viewer"))
                         .onChanged { v in
+                            // Picked captions: all of them move together, as they share one place.
+                            if target == nil, model.captionsFocused || !model.captionSelection.isEmpty, let style = model.project.captions?.style {
+                                if moveStart == nil { moveStart = (style.across, style.y) }
+                                guard let s = moveStart else { return }
+                                let width = Double(model.project.width), height = Double(model.project.height)
+                                let nx = (min(1, max(0, s.x + Double(v.translation.width / w))) * width).rounded() / width
+                                let ny = (min(0.95, max(0.1, s.y + Double(v.translation.height / h))) * height).rounded() / height
+                                model.setCaptionStyle(live: true) {
+                                    $0.x = abs(nx - CaptionStyle.restingAcross($0.alignment)) * width < 0.5 ? nil : nx
+                                    $0.y = ny
+                                }
+                                return
+                            }
                             guard let c = target else { return }
                             if c.kind == .text {
                                 if moveStart == nil { moveStart = (c.text.x, c.text.y) }

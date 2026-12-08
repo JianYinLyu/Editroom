@@ -60,11 +60,14 @@ struct RenderLayer {
     let scrub: ScrubSource?
     /// True when the fitted source fills the entire canvas with no transparent edges (enables opaque occlusion culling).
     let fillsCanvas: Bool
+    /// MetalFX's spatial scaler produces opaque output; transparent footage uses the ordinary resize.
+    let hasAlpha: Bool
 
     init(clip: Clip, source: Source, cube: Data? = nil, color: SourceColor = .standard, plan: TransitionPlan = TransitionPlan(),
-         scrub: ScrubSource? = nil, fillsCanvas: Bool = false) {
+         scrub: ScrubSource? = nil, fillsCanvas: Bool = false, hasAlpha: Bool = false) {
         self.scrub = scrub
         self.fillsCanvas = fillsCanvas
+        self.hasAlpha = hasAlpha
         clipID = clip.id
         self.cube = cube
         self.color = color
@@ -337,7 +340,7 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                 let e = src.extent
                 guard e.width > 0, e.height > 0 else { continue }
                 let s = min(size.width / e.width, size.height / e.height)
-                if instruction.upscale, s > 1.01,
+                if instruction.upscale, !layer.hasAlpha, s > 1.01,
                    let up = Upscaler.shared.upscale(src.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY)),
                                                     to: CGSize(width: e.width * s, height: e.height * s), slot: index, context: context) {
                     // Enlarged with detail rebuilt, then centred as the plain fit would be.
