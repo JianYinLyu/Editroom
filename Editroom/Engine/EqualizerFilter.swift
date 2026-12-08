@@ -2,7 +2,7 @@ import Foundation
 
 /// The equalizer's sound: one filter for the rumble cut and one per band, run in a row over interleaved Float
 /// samples. The filters keep their memory as Double (transposed direct form II), which stays exact for a low band at
-/// a high sample rate. A change of settings glides in over about 10 ms, so it never clicks.
+/// a high sample rate. A change of settings (or from one clip to the next) glides in over about 10 ms, so it never clicks.
 /// Not safe across threads: each stream owns its own and uses it on one queue.
 final class EqualizerFilter {
     /// One filter's coefficients (RBJ cookbook), already divided by a0.
@@ -56,7 +56,7 @@ final class EqualizerFilter {
 
     private struct Setting { var hz = 1000.0, db = 0.0, q = 1.0 }
 
-    private static let bands = Equalizer.bandRange.upperBound
+    private static let bands = Equalizer.bandCount
     /// Coefficients are worked out afresh this often while a change glides in.
     private static let block = 32
     private static let glide = 0.010
@@ -82,7 +82,7 @@ final class EqualizerFilter {
 
     /// The settings to play. Nil, or one that's switched off or flat, leaves the sound alone.
     func set(_ eq: Equalizer?) {
-        let live = eq.active ? eq : nil
+        let live = eq?.active == true ? eq : nil
         for i in 0..<EqualizerFilter.bands {
             var t = target[i]
             if let live, i < live.bands.count, abs(live.bands[i].db) > 0.001 {

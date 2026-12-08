@@ -997,8 +997,8 @@ final class EditorModel: ObservableObject {
         if gainsChanged {
             engine.audio.setTrackGains(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, Float(dbToLinear($0.gainDB))) }))
         }
-        // So does a drag on an equalizer (nothing is sent on when they're as they were).
-        engine.audio.setEqualizers(project: project)
+        // So does a drag on an equalizer's curve.
+        engine.audio.setEqualizers(project.equalizerSpans)
         isDirty = true
         setNeedsRebuild()
         liveTimer?.invalidate()
@@ -1090,7 +1090,7 @@ final class EditorModel: ObservableObject {
         // Muting, soloing and track gain are heard at once, not after the rebuild.
         engine.audio.setAudible(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, project.isAudible($0)) }))
         engine.audio.setTrackGains(Dictionary(uniqueKeysWithValues: project.audioTracks.map { ($0.id, Float(dbToLinear($0.gainDB))) }))
-        engine.audio.setEqualizers(project: project)
+        engine.audio.setEqualizers(project.equalizerSpans)
         let valid = selection.intersection(Set(project.clips.map(\.id)))
         if valid != selection { selection = valid }
         isDirty = true
@@ -1201,14 +1201,6 @@ final class EditorModel: ObservableObject {
 
     /// The marker the timeline is showing its panel for.
     @Published var editingMarker: UUID?
-    /// The equalizer whose panel is open.
-    @Published var editingEQ: EqualizerTarget? {
-        didSet { if editingEQ != oldValue { engine.audio.watch(editingEQ) } }
-    }
-    /// The equalizer panel that last closed, and when (see `toggleEqualizerPanel`).
-    var equalizerClosed: (target: EqualizerTarget, at: Date)?
-    /// The panel about to open goes straight to the equalizer, past the list of effects.
-    var equalizerDirect = false
 
     /// Adds a marker at the playhead, or opens the one already there.
     func addMarker() {
@@ -2638,6 +2630,7 @@ final class EditorModel: ObservableObject {
                     c.fadeIn = min(s.fadeIn, c.duration); c.fadeOut = min(s.fadeOut, c.duration)
                     c.fadeInCurve = s.fadeInCurve; c.fadeOutCurve = s.fadeOutCurve
                     c.voiceIsolation = s.voiceIsolation
+                    c.eq = s.eq
                 } else if let s = copied.picture {
                     c.fadeIn = min(s.fadeIn, c.duration); c.fadeOut = min(s.fadeOut, c.duration)
                     c.fadeInCurve = s.fadeInCurve; c.fadeOutCurve = s.fadeOutCurve
@@ -2664,13 +2657,14 @@ final class EditorModel: ObservableObject {
             selection.contains(c.id) && (c.transform.map { !$0.isIdentity } ?? false || c.fadeIn > 0 || c.fadeOut > 0
                 || c.gainDB != 0 || c.grade.map { !$0.isNeutral } ?? false || c.hueSaturation.map { !$0.isNeutral } ?? false
                 || c.levels.map { !$0.isNeutral } ?? false || c.mask.map { $0 != ClipMask() } ?? false
-                || c.greenScreen.map { $0 != ChromaKey() } ?? false || c.voiceIsolation.map { $0 != VoiceIsolation(on: $0.on) } ?? false)
+                || c.greenScreen.map { $0 != ChromaKey() } ?? false || c.voiceIsolation.map { $0 != VoiceIsolation(on: $0.on) } ?? false
+                || c.eq.map { $0 != Equalizer() } ?? false)
         }
     }
     var canRemoveEffects: Bool {
         project.clips.contains { c in
             selection.contains(c.id) && (c.grade != nil || c.hueSaturation != nil || c.levels != nil || c.mask != nil
-                || c.greenScreen != nil || c.dropShadow != nil || c.voiceIsolation != nil)
+                || c.greenScreen != nil || c.dropShadow != nil || c.voiceIsolation != nil || c.eq != nil)
         }
     }
 
@@ -2689,6 +2683,7 @@ final class EditorModel: ObservableObject {
                 if c.mask != nil { c.mask = ClipMask() }
                 if c.greenScreen != nil { c.greenScreen = ChromaKey() }
                 if c.voiceIsolation != nil { c.voiceIsolation = VoiceIsolation() }
+                if c.eq != nil { c.eq = Equalizer() }
                 p.clips[i] = c
             }
         }
@@ -2705,6 +2700,7 @@ final class EditorModel: ObservableObject {
                 p.clips[i].greenScreen = nil
                 p.clips[i].dropShadow = nil
                 p.clips[i].voiceIsolation = nil
+                p.clips[i].eq = nil
             }
         }
     }
@@ -3008,7 +3004,6 @@ final class EditorModel: ObservableObject {
     }
 
     func removeTrack(_ id: UUID) {
-        if editingEQ == .track(id) { editingEQ = nil }
         mutate { $0.removeTrack(id) }
     }
 

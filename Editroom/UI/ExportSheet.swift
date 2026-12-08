@@ -227,28 +227,18 @@ struct ExportSheet: View {
                     .frame(width: w, height: (w * 9 / 16).rounded())
                     // Exported bigger than the sequence: said so, since it's upscaled (sharpened as it's enlarged), not stretched.
                     .overlay(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if isVideo, Upscaler.shared.available, max(size.width, size.height) > CGFloat(max(p.width, p.height)) + 1 {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 9.5, weight: .semibold))
-                                    Text("Upscaled from \(min(p.width, p.height))p").font(.system(size: 11, weight: .medium))
-                                }
-                                .foregroundStyle(Color(hex: 0xF2F2F0))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.55)))
+                        if isVideo, Upscaler.shared.available, max(size.width, size.height) > CGFloat(max(p.width, p.height)) + 1 {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 9.5, weight: .semibold))
+                                Text("Upscaled from \(min(p.width, p.height))p").font(.system(size: 11, weight: .medium))
                             }
-                            // The preview's sound is the plain mix; the file's goes through the equalizers.
-                            if p.usesEqualizer {
-                                Text("Plays here without the equalizer").font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Color(hex: 0xF2F2F0).opacity(0.75))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.55)))
-                            }
+                            .foregroundStyle(Color(hex: 0xF2F2F0))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.55)))
+                            .padding(8)
+                            .allowsHitTesting(false)
                         }
-                        .padding(8)
-                        .allowsHitTesting(false)
                     }
             }
 

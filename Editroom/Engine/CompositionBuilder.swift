@@ -20,11 +20,10 @@ struct BuiltTimeline {
     var audioBoost: Float = 1
     /// Per-track clip headroom factor (> 1) when `keepAllTracks == true` (playback), applied in `AudioStream`.
     var audioTrackBoosts: [UUID: Float] = [:]
-    /// The equalizers that change the sound: of timeline tracks with sound on them, and the whole mix's.
-    var equalizers: [UUID: Equalizer] = [:]
-    var outputEqualizer: Equalizer?
+    /// Clips' equalizers, by the track they're on (tracks with sound only).
+    var equalizers: [UUID: [EqualizerSpan]] = [:]
     /// An equalizer changes this sound: an export reads it through `EqualizedMix`.
-    var usesEqualizer: Bool { hasAudio && (!equalizers.isEmpty || outputEqualizer != nil) }
+    var usesEqualizer: Bool { hasAudio && !equalizers.isEmpty }
 }
 
 /// A tiny black movie stretched under everything so the composition always has video to drive rendering.
@@ -445,14 +444,11 @@ enum CompositionBuilder {
             mix?.inputParameters = mixParams
         }
 
-        var equalizers: [UUID: Equalizer] = [:]
-        for track in project.audioTracks where audioTracks[track.id] != nil {
-            if let eq = track.eq, eq.active { equalizers[track.id] = eq }
-        }
+        let equalizers = project.equalizerSpans.filter { audioTracks[$0.key] != nil }
         return BuiltTimeline(composition: comp.copy() as! AVComposition, videoComposition: vc, scrubInstruction: fullInstruction,
                              audioMix: mix, duration: total, signature: hasher.finalize(), hasAudio: !mixParams.isEmpty,
                              audioTracks: audioTracks, audioBoost: audioBoost, audioTrackBoosts: audioTrackBoosts,
-                             equalizers: equalizers, outputEqualizer: project.outputEQ.active ? project.outputEQ : nil)
+                             equalizers: equalizers)
     }
 
     /// Splits the timeline into contiguous intervals whenever the set of active video composition tracks changes,

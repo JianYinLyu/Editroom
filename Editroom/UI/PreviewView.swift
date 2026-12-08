@@ -394,8 +394,6 @@ struct TransportBar: View {
                 .frame(height: 24)
                 .padding(.horizontal, 4)
                 .help("Output level, left and right")
-                // The whole mix's equalizer.
-                SoundKey(model: model, target: .output)
                 Menu {
                     ForEach(Self.zooms, id: \.0) { item in
                         Button(item.0) { zoom = item.1 }

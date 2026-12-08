@@ -639,7 +639,7 @@ struct TrackHeader: View {
                         .help(name)
                 }
             }
-            .frame(width: TimelineLayout.headerWidth(model) - 176, alignment: .leading)
+            .frame(width: TimelineLayout.headerWidth(model) - 152, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { rename() }
             if track.kind == .audio {
@@ -655,7 +655,6 @@ struct TrackHeader: View {
             }
             Spacer(minLength: 0)
             if track.kind == .audio {
-                SoundKey(model: model, target: .track(track.id))
                 GainPill(db: track.gainDB) { value in
                     model.live(autoCommit: false) { $0.updateTrack(track.id) { $0.gainDB = value } }
                 } onEnd: {
@@ -691,17 +690,6 @@ struct TrackHeader: View {
                         Toggle("Down \(Int(-db)) dB", isOn: Binding(get: { abs(track.duckDB - db) < 0.01 },
                                                                     set: { _ in model.duck(track.id, under: track.duckUnder, amount: db) }))
                     }
-                }
-                Menu("Equalizer") {
-                    let eq = track.eq, target = EqualizerTarget.track(track.id)
-                    Toggle("None", isOn: Binding(get: { eq?.on != true }, set: { _ in model.pickEqualizer(target, nil) }))
-                    Divider()
-                    ForEach(Equalizer.Preset.allCases, id: \.self) { preset in
-                        Toggle(preset.title, isOn: Binding(get: { eq?.on == true && eq?.preset == preset },
-                                                           set: { _ in model.pickEqualizer(target, preset) }))
-                    }
-                    Divider()
-                    Toggle("Custom…", isOn: Binding(get: { eq?.on == true && eq?.preset == nil }, set: { _ in model.customEqualizer(target) }))
                 }
                 Divider()
             }

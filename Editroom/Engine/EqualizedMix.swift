@@ -1,20 +1,22 @@
 import AVFoundation
 import Accelerate
 
-/// A timeline's sound with its equalizers on, for an export or a loudness measurement: each track that has an
-/// equalizer is read on its own and filtered, the others are read together as they always were, and the sum goes
-/// through the whole mix's equalizer. 48 kHz interleaved stereo floats, as long as the plain mix is.
+/// A timeline's sound with its equalizers on, for an export or a loudness measurement: each track with an equalized
+/// clip is read on its own and filtered, the others are read together as they always were. 48 kHz interleaved stereo
+/// floats from the start of the timeline, as long as the plain mix is.
 final class EqualizedMix {
     private struct Source {
         let output: AVAssetReaderAudioMixOutput
         let filter: EqualizerFilter?
+        let spans: [EqualizerSpan]
+        /// Frames read so far: where on the timeline the next ones are.
+        var frames = 0
         /// Read and filtered, not yet given out.
         var ready: [Float] = []
         var ended = false
     }
 
     private var sources: [Source] = []
-    private let whole: EqualizerFilter?
     /// Each read gives out at least this many frames (while there are that many).
     private static let chunk = 4096
 
@@ -24,17 +26,17 @@ final class EqualizedMix {
     /// Adds its outputs to `reader`, which the caller starts. Nil if the reader won't take them.
     init?(_ built: BuiltTimeline, reader: AVAssetReader) {
         let all = built.composition.tracks(withMediaType: .audio)
-        var groups: [(tracks: [AVAssetTrack], eq: Equalizer?)] = []
+        var groups: [(tracks: [AVAssetTrack], spans: [EqualizerSpan])] = []
         var taken = Set<CMPersistentTrackID>()
-        for (id, eq) in built.equalizers.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+        for (id, spans) in built.equalizers.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             let ids = built.audioTracks[id] ?? []
             let tracks = all.filter { ids.contains($0.trackID) }
             guard !tracks.isEmpty else { continue }
             taken.formUnion(ids)
-            groups.append((tracks, eq))
+            groups.append((tracks, spans))
         }
         let rest = all.filter { !taken.contains($0.trackID) }
-        if !rest.isEmpty { groups.append((rest, nil)) }
+        if !rest.isEmpty { groups.append((rest, [])) }
         guard !groups.isEmpty else { return nil }
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
@@ -54,18 +56,7 @@ final class EqualizedMix {
             output.alwaysCopiesSampleData = false
             guard reader.canAdd(output) else { return nil }
             reader.add(output)
-            var filter: EqualizerFilter?
-            if let eq = group.eq {
-                filter = EqualizerFilter()
-                filter?.set(eq)
-            }
-            sources.append(Source(output: output, filter: filter))
-        }
-        if let eq = built.outputEqualizer {
-            whole = EqualizerFilter()
-            whole?.set(eq)
-        } else {
-            whole = nil
+            sources.append(Source(output: output, filter: group.spans.isEmpty ? nil : EqualizerFilter(), spans: group.spans))
         }
     }
 
@@ -79,8 +70,11 @@ final class EqualizedMix {
         var data = [Float](repeating: 0, count: length / 4)
         guard !data.isEmpty else { return }
         data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+        let at = Double(sources[i].frames) / 48000
+        sources[i].frames += data.count / 2
         if let filter = sources[i].filter {
-            data.withUnsafeMutableBufferPointer { filter.process($0.baseAddress!, frames: $0.count / 2, channels: 2, rate: 48000) }
+            let spans = sources[i].spans
+            data.withUnsafeMutableBufferPointer { filter.process($0.baseAddress!, frames: $0.count / 2, channels: 2, rate: 48000, at: at, spans: spans) }
         }
         sources[i].ready += data
     }
@@ -117,9 +111,6 @@ final class EqualizedMix {
                     }
                 }
             }
-        }
-        if let whole {
-            out.withUnsafeMutableBufferPointer { whole.process($0.baseAddress!, frames: $0.count / 2, channels: 2, rate: 48000) }
         }
         return out
     }
