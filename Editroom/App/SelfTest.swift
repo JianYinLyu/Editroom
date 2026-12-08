@@ -244,17 +244,21 @@ enum SelfTest {
 
     /// A one-second 640×360 test clip whose picture is `value(x)` across (the same down): 10-bit HEVC in HLG (the
     /// values are the HLG signal), or SDR in Rec.709.
-    private static func makeTestClip(_ url: URL, hlg: Bool, value: (Int) -> Double) async -> Bool {
+    private static func makeTestClip(_ url: URL, hlg: Bool, alphaCodec: AVVideoCodecType? = nil, value: (Int) -> Double) async -> Bool {
         try? FileManager.default.removeItem(at: url)
         let W = 640, H = 360
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return false }
         let color: [String: Any] = hlg
             ? [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020]
             : [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]
+        var compression: [String: Any] = [:]
+        if alphaCodec != .proRes4444 { compression[AVVideoQualityKey] = 0.95 }
+        if alphaCodec == nil {
+            compression[AVVideoProfileLevelKey] = (hlg ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
+        }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: W, AVVideoHeightKey: H,
-            AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: (hlg ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String,
-                                              AVVideoQualityKey: 0.95],
+            AVVideoCodecKey: alphaCodec ?? AVVideoCodecType.hevc, AVVideoWidthKey: W, AVVideoHeightKey: H,
+            AVVideoCompressionPropertiesKey: compression,
             AVVideoColorPropertiesKey: color])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_64RGBAHalf, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
@@ -277,8 +281,15 @@ enum SelfTest {
             guard let b = pb else { return false }
             CVPixelBufferLockBaseAddress(b, [])
             let base = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt16.self), row = CVPixelBufferGetBytesPerRow(b) / 2
-            for y in 0..<H { for x in 0..<W { let p = base + y * row + x * 4; p[0] = columns[x]; p[1] = columns[x]; p[2] = columns[x]; p[3] = 0x3C00 } }
+            for y in 0..<H { for x in 0..<W {
+                let p = base + y * row + x * 4
+                p[0] = columns[x]; p[1] = columns[x]; p[2] = columns[x]
+                p[3] = alphaCodec == nil ? 0x3C00 : (x < W / 6 ? 0 : (x < W / 3 ? 0x3800 : 0x3C00))
+            } }
             CVPixelBufferUnlockBaseAddress(b, [])
+            if alphaCodec != nil {
+                CVBufferSetAttachment(b, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_PremultipliedAlpha, .shouldPropagate)
+            }
             CVBufferSetAttachment(b, kCVImageBufferColorPrimariesKey, hlg ? kCVImageBufferColorPrimaries_ITU_R_2020 : kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
             CVBufferSetAttachment(b, kCVImageBufferTransferFunctionKey, hlg ? kCVImageBufferTransferFunction_ITU_R_2100_HLG : kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
             CVBufferSetAttachment(b, kCVImageBufferYCbCrMatrixKey, hlg ? kCVImageBufferYCbCrMatrix_ITU_R_2020 : kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
@@ -287,6 +298,54 @@ enum SelfTest {
         input.markAsFinished()
         await writer.finishWriting()
         return writer.status == .completed
+    }
+
+    /// Transparent footage (ProRes 4444, HEVC with alpha) over a blue solid keeps the blue showing through, in
+    /// playback, scrubbing and export; opaque HEVC is the control. Columns: clear, half, then four opaque greys.
+    private static func alphaCheck(_ out: URL) async -> Bool {
+        var good = true
+        for codec in [AVVideoCodecType.proRes4444, .hevcWithAlpha, .hevc] {
+            let alpha = codec != .hevc, name = codec.rawValue
+            let want = [(0, 0, alpha ? 255 : 0), (128, 128, alpha ? 255 : 128), (0, 0, 0), (255, 255, 255), (64, 64, 64), (191, 191, 191)]
+            func check(_ label: String, _ pixels: [(Int, Int, Int)]?) {
+                let worst = pixels.flatMap { px in px.count == want.count
+                    ? zip(px, want).map { max(abs($0.0 - $1.0), abs($0.1 - $1.1), abs($0.2 - $1.2)) }.max() : nil } ?? 999
+                log("ALPHA \(worst <= 16 ? "OK" : "FAIL") \(name) \(label) error=\(worst)")
+                good = good && worst <= 16
+            }
+            let url = out.appendingPathComponent("alpha-\(name).mov")
+            let media = MediaStore()
+            guard await makeTestClip(url, hlg: false, alphaCodec: alpha ? codec : nil, value: { [0.0, 0.5, 0, 1, 0.25, 0.75][min(5, $0 * 6 / 640)] }),
+                  let asset = await media.importFile(url), media.runtimes[asset.id]?.hasAlpha == alpha else {
+                log("ALPHA FAIL \(name) make/import"); good = false; continue
+            }
+            var p = Project()
+            p.width = 640; p.height = 360; p.fps = 30
+            p.assets = [asset]
+            var blue = Clip(trackID: p.videoTracks[0].id, kind: .solid, start: 0, duration: 1)
+            blue.color = RGBA(r: 0, g: 0, b: 1, a: 1)
+            p.clips = [blue, Clip(trackID: p.videoTracks[1].id, kind: .video, assetID: asset.id, start: 0, duration: 1)]
+            check("playback", FormatCheck.frame(p, media: media))
+            let size = CGSize(width: 640, height: 360)
+            if let store = await ScrubCache.build(url, duration: 1), let range = store.ranges.first,
+               let image = CIImage(data: store.data.subdata(in: range), options: [.colorSpace: NSNull()]),
+               let built = CompositionBuilder.build(project: p, media: media, renderSize: size, includeAudio: false),
+               let cg = TimelineCompositor.context.createCGImage(TimelineCompositor.compose(built.scrubInstruction, at: 0.5, output: size) { _, _ in image },
+                                                                 from: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) {
+                check("scrub", FormatCheck.sample(cg))
+            } else { check("scrub", nil) }
+            // Exported larger, so the upscale path is covered too.
+            p.width = 1280; p.height = 720
+            var settings = ExportSettings()
+            settings.includeAudio = false
+            let exported = out.appendingPathComponent("alpha-\(name).mp4")
+            if await export(p, media, settings, to: exported), let a = await media.importFile(exported) {
+                p.assets = [a]
+                p.clips = [Clip(trackID: p.videoTracks[0].id, kind: .video, assetID: a.id, start: 0, duration: 1)]
+                check("export", FormatCheck.frame(p, media: media))
+            } else { check("export", nil) }
+        }
+        return good
     }
 
     /// A file's video transfer function (HLG, Rec.709...), as its tags say.
@@ -3553,6 +3612,7 @@ enum SelfTest {
             log("CAPTIONS \(good ? "OK" : "FAIL") sound=\(picksSound) phrases=\(phrases) \(texts) placed=\(placed) follows=\(follows) \(moved.map { String(format: "%.3f", $0.start) }) fixed=\(fixed) drawn=\(drawn) removed=\(removed) trackGoes=\(trackGoes) afresh=\(afresh) typing=\(fewer)/\(back) picks=\(picks)")
             ok = ok && good
         }
+        ok = await alphaCheck(outDir) && ok
         log(ok ? "SELFTEST OK" : "SELFTEST FAIL")
     }
 }

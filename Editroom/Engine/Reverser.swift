@@ -158,11 +158,16 @@ final class ReverseFrames: @unchecked Sendable {
     private let readSettings: [String: Any]
 
     init(asset: AVAsset, track: AVAssetTrack, naturalSize: CGSize, tenBit: Bool = false, readSettings: [String: Any] = [:]) {
-        self.readSettings = readSettings
         self.asset = asset
         self.track = track
         self.naturalSize = naturalSize
-        pixelFormat = tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let alpha = track.hasMediaCharacteristic(.containsAlphaChannel)
+        pixelFormat = alpha
+            ? (tenBit ? kCVPixelFormatType_64RGBAHalf : kCVPixelFormatType_32BGRA)
+            : (tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        var settings = readSettings
+        if alpha { settings[kCVPixelBufferPixelFormatTypeKey as String] = pixelFormat }
+        self.readSettings = settings
         let rate = Double(track.nominalFrameRate)
         fps = rate > 1 ? rate : 30
         Self.registryLock.lock()

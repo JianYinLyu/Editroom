@@ -22,6 +22,7 @@ Download the latest release from [GitHub Releases](https://github.com/robbietilt
 - Markers and in/out points, to mark the moments that matter and work on or export just part of your edit
 - Split, ripple delete, close gaps, detach audio, duplicate, freeze frame and reverse
 - Text and solids, on as many video and audio tracks as you need
+- Transparent video overlays (ProRes 4444 and HEVC with alpha) in playback, scrubbing and export
 - Editable keyboard shortcuts
 
 ### Color
