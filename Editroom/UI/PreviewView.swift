@@ -128,14 +128,16 @@ struct PreviewView: View {
                 let scale = NSScreen.main?.backingScaleFactor ?? 2
                 let w = zoom.map { CGFloat(Double(model.project.width) * $0) / scale } ?? fit
                 let h = w / aspect
-                let viewer = picture(w: w, h: h).background(MagicAnchor(key: "viewer"))
+                let viewer = picture(w: w, h: h)
                 if w <= geo.size.width + 0.5 && h <= geo.size.height + 0.5 {
-                    viewer.position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    viewer.background(MagicAnchor(key: "viewer")).position(x: geo.size.width / 2, y: geo.size.height / 2)
                 } else {
+                    // Zoomed past the space: Magic's glow follows what's in view, not the whole picture.
                     ScrollView([.horizontal, .vertical]) {
                         viewer.frame(minWidth: geo.size.width, minHeight: geo.size.height)
                     }
                     .scrollIndicators(.visible)
+                    .background(MagicAnchor(key: "viewer"))
                 }
             }
             .padding(.horizontal, 16)
