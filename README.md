@@ -38,6 +38,8 @@ Download the latest release from [GitHub Releases](https://github.com/robbietilt
 - Cut to the beat: cuts land on the beat of your music automatically
 - Solo, mute and set levels per track, with meters and waveforms
 - Even out audio levels across clips
+- Equalizer on any sound clip: presets like Clearer Voice and Background Music, or set Bass, Mid and Treble yourself
+- Voice Isolation: keep the voice and take out background noise
 
 ### Export
 - Loudness targets: export at the right level for YouTube, podcasts or broadcast (-14 LUFS and others), no audio know-how needed
