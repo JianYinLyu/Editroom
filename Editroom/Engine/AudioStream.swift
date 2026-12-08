@@ -805,8 +805,7 @@ final class AudioStream: @unchecked Sendable {
                     let nextEnd = (h.render + h.length, h.media + h.length)
                     // Skip all-zero gap buffers emitted by AVAssetReaderAudioMixOutput across empty timeline
                     // ranges so an idle track never queues future silence ahead of another track's handoff.
-                    // (Unless an equalizer is still sounding from what came before the gap: that plays out.)
-                    if !Self.isSilent(h.buffer) || lane.equalizer.ringing {
+                    if !Self.isSilent(h.buffer) {
                         let totalBoost = lane.boost * lane.clipBoost
                         if abs(totalBoost - 1) > 1e-4 { Self.applyBoost(totalBoost, to: h.buffer) }
                         if !lane.spans.isEmpty || !lane.equalizer.passes {

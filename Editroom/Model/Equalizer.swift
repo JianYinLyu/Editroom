@@ -10,10 +10,8 @@ struct Equalizer: Codable, Hashable {
         let q: Double
     }
 
-    enum Shape { case lowShelf, bell, highShelf }
-
     enum Preset: String, CaseIterable {
-        case clearerVoice, musicUnderVoice, phoneCall, fuller, crisper
+        case clearerVoice, musicUnderVoice, fuller, crisper, phoneCall
 
         var title: String {
             switch self {
@@ -84,18 +82,6 @@ struct Equalizer: Codable, Hashable {
     var preset: Preset? { Preset.allCases.first { $0.equalizer == self.with(on: true) } }
 
     private func with(on: Bool) -> Equalizer { var e = self; e.on = on; return e }
-
-    static func shape(_ index: Int) -> Shape { index == 0 ? .lowShelf : index == 2 ? .highShelf : .bell }
-
-    /// The gain in dB these settings give at a frequency. The same maths as the sound.
-    func gain(at hz: Double, rate: Double = 48000) -> Double {
-        var db = 0.0
-        if cutRumble { db += EqualizerFilter.Co.highPass(Equalizer.rumbleHz, Equalizer.rumbleQ, rate).gain(at: hz, rate) }
-        for (i, band) in bands.enumerated() where abs(band.db) > 0.001 {
-            db += EqualizerFilter.Co.band(Equalizer.shape(i), band.hz, band.db, band.q, rate).gain(at: hz, rate)
-        }
-        return db
-    }
 }
 
 /// A clip's equalizer over its stretch of the timeline.

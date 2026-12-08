@@ -6,15 +6,16 @@ extension SelfTest {
         // The filter does what the settings say: a 1 kHz tone with Mid up, on one clip's stretch, then past its end.
         var eq = Equalizer()
         eq.mid = 6
+        // Stereo, as the sound is: each channel filtered once.
         let rate = 48000.0, n = 48000
-        var tone = (0..<n).map { Float(0.1 * sin(2 * Double.pi * 1000 * Double($0) / rate)) }
+        var tone = (0..<n * 2).map { Float(0.1 * sin(2 * Double.pi * 1000 * Double($0 / 2) / rate)) }
         let filter = EqualizerFilter()
         tone.withUnsafeMutableBufferPointer {
-            filter.process($0.baseAddress!, frames: n, channels: 1, rate: rate, at: 0, spans: [EqualizerSpan(start: 0, end: 0.5, eq: eq)])
+            filter.process($0.baseAddress!, frames: n, channels: 2, rate: rate, at: 0, spans: [EqualizerSpan(start: 0, end: 0.5, eq: eq)])
         }
-        func db(_ from: Int, _ to: Int) -> Double { 20 * log10(Double(tone[from..<to].map { abs($0) }.max() ?? 0) / 0.1) }
+        func db(_ from: Int, _ to: Int) -> Double { 20 * log10(Double(tone[from * 2..<to * 2].map { abs($0) }.max() ?? 0) / 0.1) }
         let inside = db(12000, 24000), after = db(36000, 48000)
-        let filtered = abs(inside - eq.gain(at: 1000)) < 0.3 && abs(after) < 0.3
+        let filtered = abs(inside - 6) < 0.3 && abs(after) < 0.3
 
         // Saved with the clip, and left out of a clip without one.
         var clip = Clip(trackID: UUID(), kind: .audio, start: 0, duration: 1)

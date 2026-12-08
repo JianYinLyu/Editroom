@@ -101,16 +101,6 @@ final class EqualizedMix {
                 }
                 sources[i].ready.removeFirst(have)
             }
-            // A track that has ended while others go on: its equalizer plays out over the silence after it.
-            if have < count, let filter = sources[i].filter, filter.ringing {
-                var tail = [Float](repeating: 0, count: count - have)
-                tail.withUnsafeMutableBufferPointer { filter.process($0.baseAddress!, frames: $0.count / 2, channels: 2, rate: 48000) }
-                tail.withUnsafeBufferPointer { src in
-                    out.withUnsafeMutableBufferPointer {
-                        vDSP_vadd(src.baseAddress!, 1, $0.baseAddress! + have, 1, $0.baseAddress! + have, 1, vDSP_Length(count - have))
-                    }
-                }
-            }
         }
         return out
     }
