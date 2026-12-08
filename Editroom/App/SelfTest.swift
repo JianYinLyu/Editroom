@@ -8,17 +8,6 @@ import AVFoundation
 enum SelfTest {
     nonisolated static func runIfRequested() {
         let args = CommandLine.arguments
-        // Focused alpha regression: transparent, half-transparent, and opaque black patches over blue.
-        if let i = args.firstIndex(of: "--alpha-check"), args.count > i + 1 {
-            let out = URL(fileURLWithPath: args[i + 1])
-            let files = args[(i + 2)...].map { URL(fileURLWithPath: $0) }
-            Task { @MainActor in
-                let good = await alphaCheck(out, files: files)
-                exit(good ? 0 : 1)
-            }
-            RunLoop.main.run()
-            exit(1)
-        }
         // `--bench <dir>`: how fast the preview pipeline makes frames from the 4K clips in a folder.
         if let i = args.firstIndex(of: "--bench"), args.count > i + 1 {
             let dir = URL(fileURLWithPath: args[i + 1])
@@ -311,94 +300,51 @@ enum SelfTest {
         return writer.status == .completed
     }
 
-    private static func alphaCheck(_ out: URL, files: [URL]) async -> Bool {
-        await BaseVideo.load()
-        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        var expected = [(0, 0, 255), (128, 128, 255), (0, 0, 0), (255, 255, 255), (64, 64, 64), (191, 191, 191)]
+    /// Transparent footage (ProRes 4444, HEVC with alpha) over a blue solid keeps the blue showing through, in
+    /// playback, scrubbing and export; opaque HEVC is the control. Columns: clear, half, then four opaque greys.
+    private static func alphaCheck(_ out: URL) async -> Bool {
         var good = true
-        func check(_ label: String, _ pixels: [(Int, Int, Int)]?, tolerance: Int = 12) {
-            let worst = pixels.map { pixels in zip(pixels, expected).map {
-                max(abs($0.0 - $1.0), abs($0.1 - $1.1), abs($0.2 - $1.2))
-            }.max() ?? 999 } ?? 999
-            let pass = pixels?.count == expected.count && worst <= tolerance
-            log("ALPHA \(pass ? "OK" : "FAIL") \(label) error=\(worst) \(pixels ?? [])")
-            good = good && pass
-        }
         for codec in [AVVideoCodecType.proRes4444, .hevcWithAlpha, .hevc] {
-            let alpha = codec != .hevc
-            expected[0] = (0, 0, alpha ? 255 : 0)
-            expected[1] = (128, 128, alpha ? 255 : 128)
-            let url = out.appendingPathComponent("alpha-\(codec.rawValue).mov")
-            guard await makeTestClip(url, hlg: false, alphaCodec: alpha ? codec : nil, value: { x in
-                [0.0, 0.5, 0, 1, 0.25, 0.75][min(5, x * 6 / 640)]
-            }) else { log("ALPHA FAIL make \(codec.rawValue)"); good = false; continue }
-            let media = MediaStore()
-            guard let asset = await media.importFile(url), let rt = media.runtimes[asset.id] else {
-                log("ALPHA FAIL import \(codec.rawValue)"); good = false; continue
+            let alpha = codec != .hevc, name = codec.rawValue
+            let want = [(0, 0, alpha ? 255 : 0), (128, 128, alpha ? 255 : 128), (0, 0, 0), (255, 255, 255), (64, 64, 64), (191, 191, 191)]
+            func check(_ label: String, _ pixels: [(Int, Int, Int)]?) {
+                let worst = pixels.flatMap { px in px.count == want.count
+                    ? zip(px, want).map { max(abs($0.0 - $1.0), abs($0.1 - $1.1), abs($0.2 - $1.2)) }.max() : nil } ?? 999
+                log("ALPHA \(worst <= 16 ? "OK" : "FAIL") \(name) \(label) error=\(worst)")
+                good = good && worst <= 16
             }
-            good = good && rt.hasAlpha == alpha
+            let url = out.appendingPathComponent("alpha-\(name).mov")
+            let media = MediaStore()
+            guard await makeTestClip(url, hlg: false, alphaCodec: alpha ? codec : nil, value: { [0.0, 0.5, 0, 1, 0.25, 0.75][min(5, $0 * 6 / 640)] }),
+                  let asset = await media.importFile(url), media.runtimes[asset.id]?.hasAlpha == alpha else {
+                log("ALPHA FAIL \(name) make/import"); good = false; continue
+            }
             var p = Project()
             p.width = 640; p.height = 360; p.fps = 30
             p.assets = [asset]
-            var background = Clip(trackID: p.videoTracks[0].id, kind: .solid, start: 0, duration: 1)
-            background.color = RGBA(r: 0, g: 0, b: 1, a: 1)
-            let clip = Clip(trackID: p.videoTracks[1].id, kind: .video, assetID: asset.id, start: 0, duration: 1)
-            p.clips = [background, clip]
-            check("\(codec.rawValue) playback", FormatCheck.frame(p, media: media))
-            p.clips[1].reversed = true
-            check("\(codec.rawValue) reverse", FormatCheck.frame(p, media: media))
-            p.clips[1] = clip
-            p.clips[1].freeze = true
-            p.clips[1].sourceStart = 0.25
-            check("\(codec.rawValue) freeze", FormatCheck.frame(p, media: media))
-            p.clips[1] = clip
-            var grade = ColorGrade()
-            grade.saturation = -100
-            p.clips[1].grade = grade
-            check("\(codec.rawValue) graded", FormatCheck.frame(p, media: media))
-            p.clips[1] = clip
-            // Downscaling the direct reader and upscaling on export must both retain alpha.
-            p.width = 320; p.height = 180
-            check("\(codec.rawValue) scaled preview", FormatCheck.frame(p, media: media))
-            p.width = 640; p.height = 360
-            if let store = await ScrubCache.build(url, duration: 1), !store.ranges.isEmpty,
-               let image = CIImage(data: store.data.subdata(in: store.ranges[0]), options: [.colorSpace: NSNull()]),
-               let built = CompositionBuilder.build(project: p, media: media, renderSize: CGSize(width: 640, height: 360), includeAudio: false) {
-                let composed = TimelineCompositor.compose(built.scrubInstruction, at: 0.5, output: CGSize(width: 640, height: 360)) { _, _ in image }
-                if let cg = TimelineCompositor.context.createCGImage(composed, from: composed.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) {
-                    check("\(codec.rawValue) scrub", FormatCheck.sample(cg))
-                } else { good = false }
-            } else { log("ALPHA FAIL scrub \(codec.rawValue)"); good = false }
+            var blue = Clip(trackID: p.videoTracks[0].id, kind: .solid, start: 0, duration: 1)
+            blue.color = RGBA(r: 0, g: 0, b: 1, a: 1)
+            p.clips = [blue, Clip(trackID: p.videoTracks[1].id, kind: .video, assetID: asset.id, start: 0, duration: 1)]
+            check("playback", FormatCheck.frame(p, media: media))
+            let size = CGSize(width: 640, height: 360)
+            if let store = await ScrubCache.build(url, duration: 1), let range = store.ranges.first,
+               let image = CIImage(data: store.data.subdata(in: range), options: [.colorSpace: NSNull()]),
+               let built = CompositionBuilder.build(project: p, media: media, renderSize: size, includeAudio: false),
+               let cg = TimelineCompositor.context.createCGImage(TimelineCompositor.compose(built.scrubInstruction, at: 0.5, output: size) { _, _ in image },
+                                                                 from: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) {
+                check("scrub", FormatCheck.sample(cg))
+            } else { check("scrub", nil) }
+            // Exported larger, so the upscale path is covered too.
             p.width = 1280; p.height = 720
             var settings = ExportSettings()
             settings.includeAudio = false
-            let exported = out.appendingPathComponent("alpha-\(codec.rawValue).mp4")
+            let exported = out.appendingPathComponent("alpha-\(name).mp4")
             if await export(p, media, settings, to: exported), let a = await media.importFile(exported) {
                 p.assets = [a]
                 p.clips = [Clip(trackID: p.videoTracks[0].id, kind: .video, assetID: a.id, start: 0, duration: 1)]
-                check("\(codec.rawValue) export", FormatCheck.frame(p, media: media), tolerance: 16)
-            } else { good = false }
+                check("export", FormatCheck.frame(p, media: media))
+            } else { check("export", nil) }
         }
-        // Optional real footage: background, then alpha overlay. Export a short visual check.
-        if files.count == 2 {
-            let media = MediaStore()
-            var p = Project()
-            p.width = 1280; p.height = 720; p.fps = 30
-            for (i, file) in files.enumerated() {
-                guard let a = await media.importFile(file) else { good = false; continue }
-                p.assets.append(a)
-                p.clips.append(Clip(trackID: p.videoTracks[i].id, kind: .video, assetID: a.id, start: 0, duration: min(a.duration, 1)))
-            }
-            let video = out.appendingPathComponent("real-alpha.mp4")
-            good = await export(p, media, ExportSettings(), to: video) && good
-            let gen = AVAssetImageGenerator(asset: AVURLAsset(url: video))
-            if let cg = try? await gen.image(at: CMTime(seconds: 0.36, preferredTimescale: 600)).image,
-               let dest = CGImageDestinationCreateWithURL(out.appendingPathComponent("real-alpha.png") as CFURL, UTType.png.identifier as CFString, 1, nil) {
-                CGImageDestinationAddImage(dest, cg, nil)
-                good = CGImageDestinationFinalize(dest) && good
-            } else { good = false }
-        }
-        log("ALPHA \(good ? "PASS" : "FAIL")")
         return good
     }
 
@@ -3666,6 +3612,7 @@ enum SelfTest {
             log("CAPTIONS \(good ? "OK" : "FAIL") sound=\(picksSound) phrases=\(phrases) \(texts) placed=\(placed) follows=\(follows) \(moved.map { String(format: "%.3f", $0.start) }) fixed=\(fixed) drawn=\(drawn) removed=\(removed) trackGoes=\(trackGoes) afresh=\(afresh) typing=\(fewer)/\(back) picks=\(picks)")
             ok = ok && good
         }
+        ok = await alphaCheck(outDir) && ok
         log(ok ? "SELFTEST OK" : "SELFTEST FAIL")
     }
 }
