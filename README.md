@@ -14,7 +14,7 @@ Editroom 內建專業剪輯所需的一切工具——調色、變速曲線、�
 
 ## 安裝方式
 
-前往 [GitHub Releases](https://github.com/robbietilton/Editroom/releases/latest) 下載最新版本，開啟 DMG 檔並將 Editroom 拖曳至「應用程式」資料夾。Editroom 支援自動檢查更新（Editroom › 檢查更新…）。
+前往[繁體中文官網](https://jianyinlyu.github.io/Editroom/)或 [GitHub Releases](https://github.com/JianYinLyu/Editroom/releases) 下載社群版 DMG，開啟後將 Editroom 拖至「應用程式」。本版採用本機簽署，未經 Apple 公證，首次開啟可能受 Gatekeeper 攔截。自動更新預設關閉，請從上述連結取得中文新版。
 
 ## 功能特色
 
@@ -76,7 +76,9 @@ Editroom 內建專業剪輯所需的一切工具——調色、變速曲線、�
 
 ## 封裝與發佈
 
-`scripts/release.sh` 會建置 Release 版本、使用 Developer ID 簽章、送交公證（notarize）並裝訂憑證（staple），最後打包為 `dist/Editroom-<version>.dmg`。接著可執行 `scripts/publish.sh` 建立 GitHub Release 並更新 Sparkle 更新清單（`appcast.xml`）。
+繁體中文社群版可在 Apple 晶片 Mac 執行 `./scripts/release-zh-hant.sh`，一鍵編譯 Release 並產生 `dist/Editroom-<version>-zh-Hant-arm64.dmg`。
+
+上游的 `scripts/release.sh` 會建置 Release 版本、使用 Developer ID 簽章、送交公證（notarize）並裝訂憑證（staple），最後打包為 `dist/Editroom-<version>.dmg`。接著可執行 `scripts/publish.sh` 建立 GitHub Release 並更新 Sparkle 更新清單（`appcast.xml`）。
 
 以上腳本需要下列外部憑證與工具（皆不存放於本儲存庫中）：
 
