@@ -166,6 +166,9 @@ enum VideoFrameSampler {
                 kCVPixelBufferMetalCompatibilityKey as String: true,
             ]
             settings.merge(color.readSettings) { $1 }
+            if track.hasMediaCharacteristic(.containsAlphaChannel) {
+                settings[kCVPixelBufferPixelFormatTypeKey as String] = kCVPixelFormatType_32BGRA
+            }
 
             func makeCGImage(_ buffer: CVPixelBuffer) -> CGImage? {
                 autoreleasepool {
