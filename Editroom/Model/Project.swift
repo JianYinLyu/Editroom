@@ -206,6 +206,8 @@ struct Clip: Identifiable, Codable, Hashable {
     var levels: LevelsAdjust?
     /// Voice Isolation, on a sound clip.
     var voiceIsolation: VoiceIsolation?
+    /// An equalizer, on a sound clip.
+    var eq: Equalizer?
 
     var isFreeze: Bool { freeze == true }
     var playsBackwards: Bool { reversed == true }
@@ -592,6 +594,9 @@ extension Project {
         guard !locked.isEmpty else { return ids }
         return Set(clips.filter { ids.contains($0.id) && !locked.contains($0.trackID) }.map(\.id))
     }
+
+    /// An equalizer changes the sound of some clip.
+    var usesEqualizer: Bool { clips.contains { $0.kind == .audio && $0.eq?.active == true } }
 
     /// Whether an audio track is heard, taking mute and solo into account.
     func isAudible(_ track: Track) -> Bool {

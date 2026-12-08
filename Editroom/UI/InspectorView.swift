@@ -447,6 +447,7 @@ struct InspectorView: View {
         // Added effects, then the button to add another: one clip (a video, photo or solid) at a time.
         if !visual.isEmpty, visual.allSatisfy(\.isTransformable) { effectSections(visual) }
         if !audio.isEmpty { voiceIsolationSection(audio) }
+        if !audio.isEmpty { equalizerSection(audio) }
     }
 
     /// Voice Isolation on the picked sound clips that have it: Amount, how much of everything but the voice is taken out
@@ -468,6 +469,42 @@ struct InspectorView: View {
                          format: { "\(Int($0.rounded()))%" }, onEditing: done,
                          onChange: { v in liveEffect(ids) { $0.voiceIsolation?.amount = v.rounded() } })
                     .opacity(e.on ? 1 : 0.5)
+            }
+        }
+    }
+
+    /// The equalizer on the picked sound clips that have it: a preset, or Bass, Mid and Treble.
+    @ViewBuilder private func equalizerSection(_ clips: [Clip]) -> some View {
+        let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
+        if let c = clips.first(where: { $0.eq != nil }), let e = c.eq {
+            let have = clips.filter { $0.eq != nil }
+            let ids = Set(have.map(\.id))
+            let flat = e.bass == 0 && e.mid == 0 && e.treble == 0 && !e.cutRumble
+            InspectorSection("Equalizer", menu: sectionMenu("Equalizer", source: have.count == 1 ? c : nil, targets: have, apply: { $0.eq = $1.eq },
+                                                            resettable: true, reset: flat ? nil : { effect(ids) { $0.eq = Equalizer() } },
+                                                            remove: { effect(ids) { $0.eq = nil } }),
+                             accessory: AnyView(CaptionEye(on: e.on) { effect(ids) { $0.eq?.on.toggle() } })) {
+                Group {
+                    MenuField(label: e.preset?.title ?? (flat ? "Flat" : "Custom")) {
+                        Button("Flat") { effect(ids) { $0.eq = Equalizer() } }
+                        Divider()
+                        ForEach(Equalizer.Preset.allCases, id: \.self) { preset in
+                            Button(preset.title) { effect(ids) { $0.eq = preset.equalizer } }.help(preset.about)
+                        }
+                    }
+                    ForEach([("Bass", "speaker.wave.1", \Equalizer.bass), ("Mid", "speaker.wave.2", \Equalizer.mid),
+                             ("Treble", "speaker.wave.3", \Equalizer.treble)], id: \.0) { label, icon, key in
+                        ParamRow(icon: .symbol(icon), label: label, value: e[keyPath: key], range: Equalizer.dbRange, step: 0.5,
+                                 format: { v in v == 0 ? "0 dB" : String(format: "%+.1f dB", v) }, onEditing: done,
+                                 onChange: { v in liveEffect(ids) { $0.eq?[keyPath: key] = (v * 2).rounded() / 2 } })
+                    }
+                    titleRow("Low cut", icon: "waveform.path.badge.minus") {
+                        Segments(options: ["Off", "On"], selected: e.cutRumble ? 1 : 0) { i in effect(ids) { $0.eq?.cutRumble = i == 1 } }
+                            .frame(width: 150)
+                    }
+                    .help("Takes out low hum, wind and traffic rumble")
+                }
+                .opacity(e.on ? 1 : 0.5)
             }
         }
     }
@@ -752,6 +789,7 @@ struct InspectorView: View {
             mask: shown("Mask", add(targets, lacking: { $0.mask == nil }) { $0.mask = ClipMask() }),
             greenScreen: shown("Green Screen", add(footage, lacking: { $0.greenScreen == nil }) { $0.greenScreen = ChromaKey() }),
             voiceIsolation: shown("Voice Isolation", add(voices, lacking: { $0.voiceIsolation == nil }) { $0.voiceIsolation = VoiceIsolation() }),
+            equalizer: shown("Equalizer", add(voices, lacking: { $0.eq == nil }) { $0.eq = Equalizer() }),
             pastes: [paste("Paste Grade", copiedGrade, footage, lacking: { $0.grade == nil && $0.hueSaturation == nil && $0.levels == nil }) { c, v in
                          c.grade = v.color; c.hueSaturation = v.hueSaturation; c.levels = v.levels },
                      paste("Paste Hue/Saturation", model.sectionCopies["Hue/Saturation"]?.hueSaturation, footage,
@@ -761,7 +799,8 @@ struct InspectorView: View {
                      paste("Paste Green Screen", model.sectionCopies["Green Screen"]?.greenScreen, footage,
                            lacking: { $0.greenScreen == nil }) { c, v in c.greenScreen = v },
                      paste("Paste Voice Isolation", model.sectionCopies["Voice Isolation"]?.voiceIsolation, voices,
-                           lacking: { $0.voiceIsolation == nil }) { c, v in c.voiceIsolation = v }].compactMap { $0 })
+                           lacking: { $0.voiceIsolation == nil }) { c, v in c.voiceIsolation = v },
+                     paste("Paste Equalizer", model.sectionCopies["Equalizer"]?.eq, voices, lacking: { $0.eq == nil }) { c, v in c.eq = v }].compactMap { $0 })
     }
 
     /// The ramp button: on, a starter ramp (100%, easing into the speed in the middle of the clip,
@@ -2138,12 +2177,13 @@ private struct AddEffectButton: View {
     let greenScreen: (() -> Void)?
     /// For sound: grading, masking and sound each in a group of their own.
     var voiceIsolation: (() -> Void)? = nil
+    var equalizer: (() -> Void)? = nil
     /// Effects copied from another clip, to paste onto this one.
     var pastes: [(String, () -> Void)] = []
     @State private var hovering = false
 
     var body: some View {
-        if grade != nil || hueSaturation != nil || levels != nil || mask != nil || greenScreen != nil || voiceIsolation != nil || !pastes.isEmpty {
+        if grade != nil || hueSaturation != nil || levels != nil || mask != nil || greenScreen != nil || voiceIsolation != nil || equalizer != nil || !pastes.isEmpty {
             Menu {
                 if let grade { Button("Color", action: grade) }
                 if let hueSaturation { Button("Hue/Saturation", action: hueSaturation) }
@@ -2152,9 +2192,10 @@ private struct AddEffectButton: View {
                 if (grade != nil || hueSaturation != nil || levels != nil) && (mask != nil || greenScreen != nil) { Divider() }
                 if let mask { Button("Mask", action: mask) }
                 if let greenScreen { Button("Green Screen", action: greenScreen) }
-                if let voiceIsolation {
+                if voiceIsolation != nil || equalizer != nil {
                     if grade != nil || hueSaturation != nil || levels != nil || mask != nil || greenScreen != nil { Divider() }
-                    Button("Voice Isolation", action: voiceIsolation)
+                    if let voiceIsolation { Button("Voice Isolation", action: voiceIsolation) }
+                    if let equalizer { Button("Equalizer", action: equalizer) }
                 }
                 if !pastes.isEmpty {
                     Divider()

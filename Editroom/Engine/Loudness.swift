@@ -99,6 +99,12 @@ enum LoudnessMeter {
 
     static func measure(_ built: BuiltTimeline, gainDB: Double = 0, limitDB: Double? = nil) -> Result? {
         let boostDB = built.audioBoost > 1.0001 ? 20 * log10(Double(built.audioBoost)) : 0
+        if built.usesEqualizer {
+            // Through the equalizers, as the export reads it.
+            guard let reader = try? AVAssetReader(asset: built.composition), let mix = EqualizedMix(built, reader: reader),
+                  reader.startReading() else { return nil }
+            return measure(gainDB: gainDB + boostDB, limitDB: limitDB) { mix.next() }
+        }
         return measure(built.composition, mix: built.audioMix, gainDB: gainDB + boostDB, limitDB: limitDB)
     }
 
@@ -125,7 +131,20 @@ enum LoudnessMeter {
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
+        return measure(gainDB: gainDB, limitDB: limitDB) {
+            while let sample = output.copyNextSampleBuffer() {
+                guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+                let length = CMBlockBufferGetDataLength(block)
+                var data = [Float](repeating: 0, count: length / 4)
+                data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+                return data
+            }
+            return nil
+        }
+    }
 
+    /// Sound as 48 kHz interleaved stereo, a stretch at a time from `next` until it gives nil.
+    private static func measure(gainDB: Double, limitDB: Double?, next: () -> [Float]?) -> Result? {
         // K-weighting at 48 kHz: a high shelf, then a high-pass.
         func filters() -> [Biquad] {
             [Biquad(b0: 1.53512485958697, b1: -2.69169618940638, b2: 1.19839281085285, a1: -1.69065929318241, a2: 0.73248077421585),
@@ -143,11 +162,8 @@ enum LoudnessMeter {
         var finished = false
         while !finished {
             var data: [Float]
-            if let sample = output.copyNextSampleBuffer() {
-                guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
-                let length = CMBlockBufferGetDataLength(block)
-                data = [Float](repeating: 0, count: length / 4)
-                data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+            if let read = next() {
+                data = read
                 if gain != 1 { for k in data.indices { data[k] *= gain } }
                 limiter?.process(&data)
             } else {
