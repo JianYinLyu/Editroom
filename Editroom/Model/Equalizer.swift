@@ -23,6 +23,9 @@ struct Equalizer: Codable, Hashable {
             }
         }
 
+        /// The name agents use: clearer_voice.
+        var key: String { title.lowercased().replacingOccurrences(of: " ", with: "_") }
+
         var equalizer: Equalizer {
             switch self {
             case .clearerVoice: Equalizer(-2, 1.5, 2.5, cutRumble: true)
