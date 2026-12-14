@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 /// Fetches one audio file an agent found online (music for the edit) into a "Downloaded Music" folder:
-/// next to the project when it's saved, otherwise in Editroom's own folder. Only audio is kept, and
+/// next to the project when it's saved, otherwise in TheOne's own folder. Only audio is kept, and
 /// where each file came from, and its licence, is written down beside it.
 enum MediaDownload {
     struct Failure: Error { let message: String }
@@ -15,7 +15,7 @@ enum MediaDownload {
             return project.deletingLastPathComponent().appendingPathComponent("Downloaded Music", isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Editroom/Downloaded Music", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/TheOne/Downloaded Music", isDirectory: true)
     }
 
     /// Downloads `url` into `folder`, checks it's playable audio, and notes its source and licence.
@@ -25,7 +25,7 @@ enum MediaDownload {
             throw Failure(message: "Use an https link to the audio file.")
         }
         var request = URLRequest(url: url, timeoutInterval: 120)
-        request.setValue("Editroom", forHTTPHeaderField: "User-Agent")
+        request.setValue("TheOne", forHTTPHeaderField: "User-Agent")
         let (temp, response): (URL, URLResponse)
         do {
             (temp, response) = try await URLSession.shared.download(for: request)
@@ -77,7 +77,7 @@ enum MediaDownload {
         let length = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
         guard !tracks.isEmpty, length >= 1 else {
             try? fm.removeItem(at: dest)
-            throw Failure(message: "That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.")
+            throw Failure(message: "That file isn't audio TheOne can play. Find the direct link to an .mp3 or .wav.")
         }
 
         // Where it came from, for the person (and anyone who asks later).

@@ -6,11 +6,11 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Editroom Project</string>
+			<string>TheOne Project</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
-			<string>Owner</string>
+			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.wonderassembly.editroom.project</string>
@@ -33,7 +33,7 @@
 			</array>
 		</dict>
 	</array>
-	<key>UTExportedTypeDeclarations</key>
+	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
 			<key>UTTypeConformsTo</key>
@@ -42,14 +42,7 @@
 				<string>public.content</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Editroom Project</string>
-			<key>UTTypeIcons</key>
-			<dict>
-				<key>UTTypeIconBadgeName</key>
-				<string>AppIcon</string>
-				<key>UTTypeIconText</key>
-				<string>ROOM</string>
-			</dict>
+			<string>TheOne Project</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.wonderassembly.editroom.project</string>
 			<key>UTTypeTagSpecification</key>

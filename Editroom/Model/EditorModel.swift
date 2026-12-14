@@ -686,7 +686,7 @@ final class EditorModel: ObservableObject {
     /// Unsaved work on an untitled project is kept here, and reopened on the next launch (one for each tab).
     var recoveryURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Editroom/Recovery", isDirectory: true)
+            .appendingPathComponent("TheOne/Recovery", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // Test launches (`--open`, `--selftest`) keep theirs apart, so they never touch a real tab's.
         let args = CommandLine.arguments

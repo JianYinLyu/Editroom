@@ -28,7 +28,7 @@
 /* Begin PBXFileReference section */
 		CA0000000000000000000101 /* ffmpeg */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; path = Vendor/ffmpeg/ffmpeg; sourceTree = SOURCE_ROOT; };
 		CA0000000000000000000104 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = SOURCE_ROOT; };
-		CA0000000000000000000001 /* Editroom.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Editroom.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		CA0000000000000000000001 /* TheOne.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "TheOne.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -63,7 +63,7 @@
 		CA0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				CA0000000000000000000001 /* Editroom.app */,
+				CA0000000000000000000001 /* TheOne.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -88,8 +88,8 @@
 				CA0000000000000000000002 /* Editroom */,
 			);
 			name = Editroom;
-			productName = Editroom;
-			productReference = CA0000000000000000000001 /* Editroom.app */;
+			productName = TheOne;
+			productReference = CA0000000000000000000001 /* TheOne.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -113,6 +113,9 @@
 			knownRegions = (
 				en,
 				Base,
+				ja,
+				vi,
+				"zh-Hans",
 				"zh-Hant",
 			);
 			mainGroup = CA0000000000000000000004;
@@ -220,7 +223,7 @@
 				ENABLE_PREVIEWS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Editroom;
+				INFOPLIST_KEY_CFBundleDisplayName = TheOne;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -228,9 +231,9 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.3.7;
-				PRODUCT_BUNDLE_IDENTIFIER = com.wonderassembly.Editroom;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jianyinlyu.theone;
 				PRODUCT_MODULE_NAME = Editroom;
-				PRODUCT_NAME = Editroom;
+				PRODUCT_NAME = TheOne;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
 			};
@@ -252,7 +255,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Editroom;
+				INFOPLIST_KEY_CFBundleDisplayName = TheOne;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -260,9 +263,9 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.3.7;
-				PRODUCT_BUNDLE_IDENTIFIER = com.wonderassembly.Editroom;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jianyinlyu.theone;
 				PRODUCT_MODULE_NAME = Editroom;
-				PRODUCT_NAME = Editroom;
+				PRODUCT_NAME = TheOne;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};

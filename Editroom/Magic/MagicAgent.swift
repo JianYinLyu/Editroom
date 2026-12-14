@@ -234,7 +234,7 @@ final class MagicAgent: ObservableObject {
         let hasEdit = !onTimeline.isEmpty
         var lines: [String] = []
         lines.append("""
-        You're the editor in Editroom, the video editor open on this Mac. Use only the editroom tools, and don't stop \
+        You're the editor in TheOne, the video editor open on this Mac. Use only the editing tools provided by TheOne, and don't stop \
         to ask anything: nobody can answer until you've finished. If what they wrote isn't about the video (a \
         question, a chat), just answer it in a sentence or two: don't look at the media or change anything.
         """)
@@ -255,7 +255,7 @@ final class MagicAgent: ObservableObject {
             lines.append("The timeline is empty: build the video from the library.")
         }
         lines.append("""
-        Use what's in the library (list_media) and Editroom's own titles, transitions, colour and sound levels. \
+        Use what's in the library (list_media) and TheOne's own titles, transitions, colour and sound levels. \
         The one thing you can add is music or sound you find online, with download_media (see below). If what \
         they asked for needs something else the library doesn't have (a logo, more footage), do the best you can \
         without it, and say what was missing at the end.
@@ -457,7 +457,7 @@ final class MagicAgent: ObservableObject {
         log("MAGIC AI \(kind.rawValue) request \"\(request)\"")
         Task {
             guard await serverReady() else {
-                alert("Couldn't start Magic", "Editroom couldn't open its connection for \(kind.name).")
+                alert("Couldn't start Magic", "TheOne couldn't open its connection for \(kind.name).")
                 return done()
             }
             guard await signIn(kind, cli) else { return done() }
@@ -578,7 +578,7 @@ final class MagicAgent: ObservableObject {
     private func launch(_ kind: Kind, _ cli: URL, url: String, brief: String) {
         let fm = FileManager.default
         // An empty folder of its own, so the AI reads no project's settings or notes.
-        let folder = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Editroom/Magic", isDirectory: true)
+        let folder = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TheOne/Magic", isDirectory: true)
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let p = Process()
@@ -586,19 +586,19 @@ final class MagicAgent: ObservableObject {
         p.currentDirectoryURL = folder
         switch kind {
         case .claude:
-            let config = #"{"mcpServers":{"editroom":{"type":"http","url":"\#(url)"}}}"#
+            let config = #"{"mcpServers":{"theone":{"type":"http","url":"\#(url)"}}}"#
             p.arguments = [
                 "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
                 "--mcp-config", config, "--strict-mcp-config",
                 // Its own mode, whatever the person's Claude Code settings start in ("plan" never edits, issue #20):
                 // the tools allowed below run, and anything else is turned down without asking.
                 "--permission-mode", "dontAsk",
-                // Editroom's tools, and web search and reading pages (to find music). None of Claude
+                // TheOne's tools, and web search and reading pages (to find music). None of Claude
                 // Code's others: no files, no shell.
                 "--tools", "WebSearch,WebFetch",
-                "--allowedTools", "mcp__editroom", "WebSearch", "WebFetch",
-                "--disallowedTools", "mcp__editroom__auto_edit", "mcp__editroom__import_media", "mcp__editroom__save_project",
-                "mcp__editroom__export",
+                "--allowedTools", "mcp__theone", "WebSearch", "WebFetch",
+                "--disallowedTools", "mcp__theone__auto_edit", "mcp__theone__import_media", "mcp__theone__save_project",
+                "mcp__theone__export",
             ]
             if !model(for: kind).isEmpty { p.arguments! += ["--model", model(for: kind)] }
             if !effort(for: kind).isEmpty { p.arguments! += ["--effort", effort(for: kind)] }
@@ -608,9 +608,9 @@ final class MagicAgent: ObservableObject {
                 "--search",
                 "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
                 "-s", "read-only", "-C", folder.path,
-                "-c", "mcp_servers.editroom.url=\"\(url)\"",
-                "-c", "mcp_servers.editroom.tool_timeout_sec=300",
-                "-c", "mcp_servers.editroom.startup_timeout_sec=30",
+                "-c", "mcp_servers.theone.url=\"\(url)\"",
+                "-c", "mcp_servers.theone.tool_timeout_sec=300",
+                "-c", "mcp_servers.theone.startup_timeout_sec=30",
                 "-c", "approval_policy=\"never\"",
             ]
             if !model(for: kind).isEmpty { p.arguments! += ["-m", model(for: kind)] }
@@ -618,18 +618,18 @@ final class MagicAgent: ObservableObject {
             p.arguments! += ["-"]
         case .gemini:
             // Its own folder, with the draft as the only server it may use (a name of its own, so the
-            // person's own "editroom" connection, to the open project, isn't the one picked).
+            // person's own "theone" connection, to the open project, isn't the one picked).
             let own = folder.appendingPathComponent("antigravity", isDirectory: true)
             try? fm.createDirectory(at: own.appendingPathComponent(".agents"), withIntermediateDirectories: true)
-            let config = #"{"mcpServers":{"editroom_magic":{"url":"\#(url)"}}}"#
+            let config = #"{"mcpServers":{"theone_magic":{"url":"\#(url)"}}}"#
             try? Data(config.utf8).write(to: own.appendingPathComponent(".agents/mcp_config.json"))
             p.currentDirectoryURL = own
             p.arguments = [
                 // The brief is the prompt itself: it doesn't read standard input.
-                "-p", brief + "\n\nEditroom's tools are the editroom_magic MCP server.",
+                "-p", brief + "\n\nTheOne's tools are the theone_magic MCP server.",
                 "--output-format", "stream-json",
-                // Editroom's tools run; anything else that needs permission (the shell, writing files) is turned down.
-                "--settings", #"{"permissions":{"allow":["mcp(editroom_magic/*)"]}}"#,
+                // TheOne's tools run; anything else that needs permission (the shell, writing files) is turned down.
+                "--settings", #"{"permissions":{"allow":["mcp(theone_magic/*)"]}}"#,
             ]
             let m = model(for: kind), e = effort(for: kind)
             if !m.isEmpty { p.arguments! += ["--model", e.isEmpty ? m : "\(m)-\(e)"] }
@@ -698,7 +698,7 @@ final class MagicAgent: ObservableObject {
         case "assistant":
             guard let content = (json["message"] as? [String: Any])?["content"] as? [[String: Any]] else { return }
             if let tool = content.last(where: { $0["type"] as? String == "tool_use" })?["name"] as? String {
-                toolCalled(tool.replacingOccurrences(of: "mcp__editroom__", with: ""))
+                toolCalled(tool.replacingOccurrences(of: "mcp__theone__", with: ""))
             }
             if let text = content.last(where: { $0["type"] as? String == "text" })?["text"] as? String, !text.isEmpty {
                 lastMessage = text

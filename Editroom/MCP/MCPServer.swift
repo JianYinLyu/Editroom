@@ -1,11 +1,11 @@
 import Foundation
 import Network
 
-/// Lets AI agents (Claude, ChatGPT's Codex) edit in Editroom using the Model Context Protocol.
+/// Lets AI agents (Claude, ChatGPT's Codex) edit in TheOne using the Model Context Protocol.
 ///
 /// A small HTTP server on this Mac only (127.0.0.1), speaking MCP's Streamable HTTP transport with
 /// plain JSON replies. Claude Code connects to it directly; Claude Desktop and Codex start
-/// `Editroom --mcp`, which passes their messages through (see MCPBridge).
+/// `TheOne --mcp`, which passes their messages through (see MCPBridge).
 ///
 /// The network side runs off the main thread, so an agent always gets an answer: if the window is too
 /// busy to take a request in time, the hello is answered without it and a tool call is turned away as busy
@@ -13,7 +13,7 @@ import Network
 @MainActor
 final class MCPServer: ObservableObject {
     static let shared = MCPServer()
-    nonisolated static let port: UInt16 = 47920
+    nonisolated static let port: UInt16 = 47927
     nonisolated static var endpoint: String { "http://127.0.0.1:\(port)/mcp" }
 
     struct Client: Identifiable {
@@ -34,7 +34,7 @@ final class MCPServer: ObservableObject {
     }
 
     /// Where connections are read and answered: never the main thread.
-    nonisolated static let queue = DispatchQueue(label: "Editroom.MCPServer")
+    nonisolated static let queue = DispatchQueue(label: "TheOne.MCPServer")
     /// `enabled`, for the network side.
     nonisolated static let enabledNow = MCPLocked(UserDefaults.standard.object(forKey: "agentsEnabled") as? Bool ?? true)
     /// The handshake's instructions and tool list, for answering a hello while the window is busy.
@@ -43,11 +43,11 @@ final class MCPServer: ObservableObject {
     /// questions quickly; a tool call is given longer, since a moment's busy is normal.
     nonisolated static let handshakeWait: Double = 3
     nonisolated static let toolWait: Double = 15
-    nonisolated static let claudeOffMessage = "Editroom is disconnected from Claude. To use it again, connect Claude in Editroom > Settings > Magic."
+    nonisolated static let claudeOffMessage = "TheOne is disconnected from Claude. To use it again, connect Claude in TheOne > Settings > Magic."
 
     private var listener: NWListener?
     private(set) weak var model: EditorModel?
-    /// The port this copy is listening on: the usual one, or (when another copy of Editroom has it)
+    /// The port this copy is listening on: the usual one, or (when another copy of TheOne has it)
     /// any free one, for this copy's own Magic runs.
     private(set) var listeningPort: UInt16?
     /// Where this copy's own Magic runs reach it.
@@ -79,7 +79,7 @@ final class MCPServer: ObservableObject {
                         let s = MCPServer.shared
                         s.running = true
                         s.listeningPort = s.listener?.port?.rawValue
-                        s.problem = number == 0 ? "Another copy of Editroom is answering AI apps; this one only runs its own Magic." : nil
+                        s.problem = number == 0 ? "Another copy of TheOne is answering AI apps; this one only runs its own Magic." : nil
                     case .failed(let e):
                         let s = MCPServer.shared
                         s.running = false
@@ -87,7 +87,7 @@ final class MCPServer: ObservableObject {
                         s.listener = nil
                         s.listeningPort = nil
                         if number != 0, case .posix(let code) = e, code == .EADDRINUSE {
-                            // Someone else (another copy of Editroom) has the usual port.
+                            // Someone else (another copy of TheOne) has the usual port.
                             s.listen(on: 0)
                         } else {
                             s.problem = "Couldn't listen on port \(Self.port): \(e.localizedDescription)"
@@ -191,23 +191,23 @@ final class MCPServer: ObservableObject {
     /// and a tool call is turned away (it won't run later), so the agent can wait and try again.
     nonisolated private static func answerBusy(_ conn: NWConnection, _ req: HTTPRequest, json: [String: Any], session: String?) {
         let method = json["method"] as? String ?? ""
-        if req.headers["x-editroom-from"] == "claude-app", UserDefaults.standard.bool(forKey: "claudeAppDisconnected") {
+        if req.headers["x-theone-from"] == "claude-app", UserDefaults.standard.bool(forKey: "claudeAppDisconnected") {
             guard let id = json["id"] else { return send(conn, "202 Accepted") }
             return sendJSON(conn, error(id, -32001, claudeOffMessage), session: nil)
         }
         guard let id = json["id"] else { return send(conn, "202 Accepted") }
-        NSLog("Editroom MCP: the window didn't take \(method) in time; answered without it")
+        NSLog("TheOne MCP: the window didn't take \(method) in time; answered without it")
         let reply: [String: Any]
         if method == "tools/call" {
             let name = (json["params"] as? [String: Any])?["name"] as? String ?? "the tool"
-            let text = "Editroom is busy: its window hasn't responded for \(Int(toolWait)) seconds, so \(name) wasn't run and nothing changed. "
-                + "Wait a little and try again. If it stays busy, ask the person to check Editroom."
+            let text = "TheOne is busy: its window hasn't responded for \(Int(toolWait)) seconds, so \(name) wasn't run and nothing changed. "
+                + "Wait a little and try again. If it stays busy, ask the person to check TheOne."
             reply = ["jsonrpc": "2.0", "id": id, "result": ["content": [["type": "text", "text": text]], "isError": true]]
         } else if let parts = handshakeParts.value,
                   let r = MCPHandler.reply(to: json, instructions: parts.instructions, tools: parts.tools) {
             reply = r
         } else {
-            reply = error(id, -32000, "Editroom is busy: its window isn't responding. Try again in a moment.")
+            reply = error(id, -32000, "TheOne is busy: its window isn't responding. Try again in a moment.")
         }
         sendJSON(conn, reply, session: session)
     }
@@ -221,8 +221,8 @@ final class MCPServer: ObservableObject {
         guard enabled || draftToken.map({ MCPDraft.find($0) != nil }) == true else {
             return send("403 Forbidden")
         }
-        // The Claude app, disconnected in Editroom's Settings: say so instead of working.
-        if req.headers["x-editroom-from"] == "claude-app", AgentConnect.shared.claudeAppOff {
+        // The Claude app, disconnected in TheOne's Settings: say so instead of working.
+        if req.headers["x-theone-from"] == "claude-app", AgentConnect.shared.claudeAppOff {
             guard json["id"] != nil else { return send("202 Accepted") }
             let err = Self.error(json["id"], -32001, Self.claudeOffMessage)
             return send("200 OK", (try? JSONSerialization.data(withJSONObject: err)) ?? Data(), headers: ["Content-Type": "application/json"])
@@ -232,7 +232,7 @@ final class MCPServer: ObservableObject {
             let info = (json["params"] as? [String: Any])?["clientInfo"] as? [String: Any]
             // Magic's own agent isn't listed as a connected app.
             if draftToken == nil {
-                clients[session] = Client(id: session, name: req.headers["x-editroom-from"] == "antigravity" ? "Antigravity"
+                clients[session] = Client(id: session, name: req.headers["x-theone-from"] == "antigravity" ? "Antigravity"
                                                      : Self.displayName(info?["name"] as? String ?? "Agent"), lastSeen: Date())
             }
         } else if draftToken == nil, let s = session {
@@ -321,12 +321,12 @@ enum MCPHandler {
     nonisolated static let versions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// The handshake, ping and the tool list: needing nothing from the editor, so the bridge answers them
-    /// the same way while Editroom is closed (and doesn't open it just for an agent saying hello).
+    /// the same way while TheOne is closed (and doesn't open it just for an agent saying hello).
     static func handshake(_ req: [String: Any]) -> [String: Any]? {
         reply(to: req, instructions: MCPTools.instructions, tools: MCPTools.definitions)
     }
 
-    /// The handshake's answers, from what it says about Editroom (also used off the main thread).
+    /// The handshake's answers, from what it says about TheOne (also used off the main thread).
     nonisolated static func reply(to req: [String: Any], instructions: String, tools: [[String: Any]]) -> [String: Any]? {
         let id = req["id"]
         let params = req["params"] as? [String: Any] ?? [:]
@@ -337,14 +337,14 @@ enum MCPHandler {
             return ok([
                 "protocolVersion": versions.contains(asked) ? asked : versions[0],
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "editroom", "title": "Editroom", "version": "1.0"],
+                "serverInfo": ["name": "theone", "title": "TheOne", "version": "1.0"],
                 "instructions": instructions,
             ])
         case "ping":
             return ok([:])
         case "tools/list":
             return ok(["tools": tools])
-        // Asked by some agents as they start (Codex): Editroom has neither, and saying so mustn't open it.
+        // Asked by some agents as they start (Codex): TheOne has neither, and saying so mustn't open it.
         case "resources/list":
             return ok(["resources": [Any]()])
         case "resources/templates/list":
@@ -356,10 +356,10 @@ enum MCPHandler {
         }
     }
 
-    /// Whether a request needs Editroom itself, and opens it when it's closed: only using a tool does. Everything
+    /// Whether a request needs TheOne itself, and opens it when it's closed: only using a tool does. Everything
     /// else an agent sends (its hello, pings, asking what there is, as it starts up or now and then) is answered
-    /// without it, so an AI app starting or idling never opens Editroom.
-    nonisolated static func opensEditroom(_ method: String) -> Bool { method == "tools/call" }
+    /// without it, so an AI app starting or idling never opens TheOne.
+    nonisolated static func opensTheOne(_ method: String) -> Bool { method == "tools/call" }
 
     static func handle(_ req: [String: Any], client: MCPServer.Client?, draft token: String? = nil) async -> [String: Any] {
         if let reply = handshake(req) { return reply }
@@ -379,7 +379,7 @@ enum MCPHandler {
                 guard draft != nil else { return ok(MCPTools.failure("This Magic edit was stopped or has finished. Stop now.")) }
             }
             guard let model = draft?.model ?? MCPServer.shared.model else {
-                return ok(MCPTools.failure("Editroom isn't ready yet."))
+                return ok(MCPTools.failure("TheOne isn't ready yet."))
             }
             // A Magic run's tool calls drive its thinking show.
             if let draft, let show = MagicThinking.current {

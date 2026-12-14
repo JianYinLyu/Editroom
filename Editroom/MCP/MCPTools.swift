@@ -11,7 +11,7 @@ struct MCPToolError: Error {
 @MainActor
 enum MCPTools {
     static let instructions = """
-    Editroom is a video editor. Times are in seconds. Video tracks are V1, V2, … (V1 is the bottom; \
+    TheOne is a video editor. Times are in seconds. Video tracks are V1, V2, … (V1 is the bottom; \
     higher tracks cover lower ones) and audio tracks are A1, A2, …. A video with sound is placed as a \
     linked pair: moving, trimming or deleting either moves both. Placing, moving or trimming a clip, \
     title or solid over another on the same track overwrites what's underneath, as on the timeline. Start with \
@@ -250,7 +250,7 @@ enum MCPTools {
             guard let t = await Transcripts.shared.ready(url) else {
                 if Transcripts.shared.state(for: url) == .unsupported, let language = Transcripts.shared.unsupportedLanguage {
                     return json(["asset_id": asset.id.uuidString, "status": "unsupported_language",
-                                 "note": "\(language) speech can't be transcribed on this Mac (Apple's on-device speech recognition doesn't have it). The person can choose the speech language in Editroom's Settings › General."])
+                                 "note": "\(language) speech can't be transcribed on this Mac (Apple's on-device speech recognition doesn't have it). The person can choose the speech language in TheOne's Settings › General."])
                 }
                 return json(["asset_id": asset.id.uuidString, "status": "failed", "note": "Couldn't hear what's said in \(asset.name)."])
             }
@@ -503,7 +503,7 @@ enum MCPTools {
                         if BuiltInLook.named(look) == nil, path.lowercased().hasSuffix(".cube") {
                             guard FileManager.default.fileExists(atPath: path) else { throw MCPToolError("No file at \(path).") }
                             guard GradeBaker.cubeFile(path) != nil else {
-                                throw MCPToolError("\((path as NSString).lastPathComponent) isn't a 3D .cube LUT Editroom can read (it needs a LUT_3D_SIZE line and that many³ rows of three numbers).")
+                                throw MCPToolError("\((path as NSString).lastPathComponent) isn't a 3D .cube LUT TheOne can read (it needs a LUT_3D_SIZE line and that many³ rows of three numbers).")
                             }
                         }
                         guard BuiltInLook.named(look) != nil || (path.lowercased().hasSuffix(".cube") && GradeBaker.cubeFile(path) != nil) else {
@@ -1033,7 +1033,7 @@ extension MCPTools {
                   "reframe_x": num("For a crop: which part to keep, 0 (left) to 1 (right). Default 0.5."),
                   "reframe_y": num("For a crop: 0 (top) to 1 (bottom). Default 0.5."),
                   "wait": ["type": "boolean", "description": "Wait until it's done (up to about 4 minutes) instead of returning straight away."]]),
-            tool("export_status", "Export status", "Exports started from Editroom (by anyone): their files and whether they're waiting, running, done or failed.", readOnly: true),
+            tool("export_status", "Export status", "Exports started from TheOne (by anyone): their files and whether they're waiting, running, done or failed.", readOnly: true),
             tool("search_media", "Search media", "Finds library items by what they show (people, places, things: \"beach\", \"dog\", \"car at night\") and/or what's said in them, with the times in each file. Much quicker than looking at or transcribing each one. Seen and heard on this Mac in the background after import, so a new file may not be searchable yet.",
                  ["shows": str("Words for what's in the shot; every word has to match."), "said": str("Words someone says, in order.")], readOnly: true),
             tool("set_marker", "Set marker", "Adds a marker on the timeline, or changes one (give marker_id, from get_project). Use markers when asked to mark moments (beats, highlights, places to cut).",

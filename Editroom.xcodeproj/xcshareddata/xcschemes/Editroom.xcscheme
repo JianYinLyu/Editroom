@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "CA0000000000000000000006"
-               BuildableName = "Editroom.app"
+               BuildableName = "TheOne.app"
                ReferencedContainer = "container:Editroom.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -45,7 +45,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CA0000000000000000000006"
-            BuildableName = "Editroom.app"
+            BuildableName = "TheOne.app"
             ReferencedContainer = "container:Editroom.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -61,7 +61,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "CA0000000000000000000006"
-            BuildableName = "Editroom.app"
+            BuildableName = "TheOne.app"
             ReferencedContainer = "container:Editroom.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

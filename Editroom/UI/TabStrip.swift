@@ -70,7 +70,7 @@ private struct MoreTabsButton: View {
             menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         } label: {
             HStack(spacing: 5) {
-                Text("\(hidden.count) more tab\(hidden.count == 1 ? "" : "s")")
+                Text(hidden.count == 1 ? "1 more tab" : "\(hidden.count) more tabs")
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")

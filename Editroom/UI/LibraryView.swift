@@ -631,6 +631,11 @@ private struct FolderActions: ViewModifier {
     func body(content: Content) -> some View {
         let root = tree.roots.first { $0.path == folder }
         let missing = !MediaFolder.isFolder(folder)
+        let name = tree.name(folder)
+        let count = tree.count(under: folder)
+        let folderHelp = count == 1
+            ? String(localized: "\(name) · 1 item. Double-click to open.")
+            : String(localized: "\(name) · \(count) items. Double-click to open.")
         content
             .onTapGesture(count: 2) { open() }
             .contextMenu {
@@ -651,8 +656,7 @@ private struct FolderActions: ViewModifier {
                     Button("Delete Folder") { model.removeFolder(folder) }
                 }
             }
-            .help(missing ? "\(tree.name(folder)) can't be found. Right-click to locate it."
-                  : "\(tree.name(folder)) · \(tree.count(under: folder)) item\(tree.count(under: folder) == 1 ? "" : "s"). Double-click to open; it follows the folder on your Mac.")
+            .help(missing ? String(localized: "\(name) can't be found. Right-click to locate it.") : folderHelp)
     }
 
     private func open() {
@@ -750,7 +754,7 @@ private struct FolderRow: View {
                     .foregroundStyle(hovering || picked ? Theme.text : Theme.textDim)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(missing ? "Missing" : "\(n) item\(n == 1 ? "" : "s")")
+                Text(missing ? "Missing" : (n == 1 ? "1 item" : "\(n) items"))
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.textFaint)
             }

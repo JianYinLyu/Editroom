@@ -1171,14 +1171,16 @@ struct InspectorView: View {
                 return got < d - 0.01
             }.count : 0
             if short > 0 {
-                Text("\(short) of these \(short == 1 ? "is" : "are") shorter: no more media beyond the cut.")
+                Text(short == 1
+                     ? "One transition is shorter because the clip has no more media beyond the cut."
+                     : "\(short) transitions are shorter because the clips have no more media beyond the cut.")
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.textFaint)
                     .padding(.leading, 26)
             }
             if cuts.count == 1, actual < t.duration - 0.01 {
-                Text(actual > 0 ? String(format: "Shortened to %.2fs: no more media beyond the cut.", actual)
-                                : "Needs media beyond the cut to blend; try Dip to Black.")
+                Text(actual > 0 ? String(format: "Shortened to %.2fs: no more media beyond the cut.".localized, actual)
+                                : "Needs media beyond the cut to blend; try Dip to Black.".localized)
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.textFaint)
                     .padding(.leading, 26)

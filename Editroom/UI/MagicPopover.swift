@@ -55,7 +55,7 @@ struct MagicPopover: View {
                 }
             } else if kind == .claude, connections.states[.claude] == .waiting {
                 Centered(logo: AppLogo(kind: kind, size: 32), chip: AnyView(AIChip(ai: ai, addModel: addModel)), note: plan, title: "Finish in the Claude app",
-                         text: "Claude is asking whether to add Editroom. Click Install there and this updates by itself.") {
+                         text: "Claude is asking whether to add TheOne. Click Install there and this updates by itself.") {
                     HStack(spacing: 8) {
                         PillButton(title: "Cancel", prominent: false) { connections.cancelWaiting() }
                         PillButton(title: "Open Claude again", prominent: false) { connections.reopenClaude() }

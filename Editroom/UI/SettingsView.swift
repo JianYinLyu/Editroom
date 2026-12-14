@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Editroom > Settings… (⌘,): keyboard shortcuts, and Magic (on or off, and the AI apps it can use).
+/// TheOne > Settings… (⌘,): keyboard shortcuts, and Magic (on or off, and the AI apps it can use).
 struct SettingsView: View {
     @ObservedObject var model: EditorModel
 
@@ -257,7 +257,7 @@ private struct SettingsRow<Control: View>: View {
     }
 }
 
-/// A segmented switch in Editroom's own greys (the system one is drawn in the system's colours).
+/// A segmented switch in TheOne's own greys (the system one is drawn in the system's colours).
 private struct SegmentedChoice<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
@@ -639,7 +639,7 @@ private struct MagicSettings: View {
                         }
                     }
                     .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.field))
-                    Text("Connected apps use your own plan with each app; no API key needed. Disconnecting stops Editroom answering that app, for Magic and for edits you ask for in the app.")
+                    Text("Connected apps use your own plan with each app; no API key needed. Disconnecting stops TheOne answering that app, for Magic and for edits you ask for in the app.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textFaint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -647,14 +647,14 @@ private struct MagicSettings: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(text: "Editing from other apps")
-                    ToggleRow(title: "Let AI apps edit in Editroom",
+                    ToggleRow(title: "Let AI apps edit in TheOne",
                               note: server.enabled
-                                ? "On: connected apps can edit here, with their own cursor, and every change can be undone. Only apps on this Mac can reach Editroom."
-                                : "Off: no app can reach Editroom, and Magic only makes quick cuts on this Mac.",
+                                ? "On: connected apps can edit here, with their own cursor, and every change can be undone. Only apps on this Mac can reach TheOne."
+                                : "Off: no app can reach TheOne, and Magic only makes quick cuts on this Mac.",
                               isOn: $server.enabled)
                     OwnAgentRow(enabled: server.enabled)
                     if let problem = server.problem, server.enabled {
-                        Text(problem).font(.system(size: 11.5)).foregroundStyle(Color(hex: 0xE5735C))
+                        Text(problem.localized).font(.system(size: 11.5)).foregroundStyle(Color(hex: 0xE5735C))
                     }
                     // Only agents that have done something in the last minute.
                     TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -691,13 +691,13 @@ private struct OwnAgentRow: View {
     @State private var copied = false
 
     private var prompt: String {
-        let launcher = Bundle.main.executablePath ?? "/Applications/Editroom.app/Contents/MacOS/Editroom"
+        let launcher = Bundle.main.executablePath ?? "/Applications/TheOne.app/Contents/MacOS/TheOne"
         return """
-        Connect to Editroom, the video editor on my Mac, and edit only through its MCP tools (never screenshots or clicks). \
-        Its MCP server runs as the command "\(launcher)" with the argument --mcp (stdio; it opens Editroom when needed), \
-        or at \(MCPServer.endpoint) (Streamable HTTP) while Editroom is open. Add it to your MCP settings as "editroom" \
+        Connect to TheOne, the video editor on my Mac, and edit only through its MCP tools (never screenshots or clicks). \
+        Its MCP server runs as the command "\(launcher)" with the argument --mcp (stdio; it opens TheOne when needed), \
+        or at \(MCPServer.endpoint) (Streamable HTTP) while TheOne is open. Add it to your MCP settings as "theone" \
         (or use the entry if it's already there). Until its tools appear in a new session, call the address directly. \
-        Then call get_project and list_media, and follow the instructions Editroom sends when you connect.
+        Then call get_project and list_media, and follow the instructions TheOne sends when you connect.
         """
     }
 
@@ -751,7 +751,7 @@ private struct ToggleRow: View {
             Toggle("", isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
-                // Small, like the rest of Editroom's controls (the standard switch looks oversized here).
+                // Small, like the rest of TheOne's controls (the standard switch looks oversized here).
                 .controlSize(.small)
                 .tint(Theme.accent)
         }

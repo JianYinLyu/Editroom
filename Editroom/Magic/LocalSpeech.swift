@@ -49,7 +49,7 @@ enum LocalSpeech {
         }
         guard talking > 0 else {
             return LocalPointed.Outcome(said: unheard > 0
-                ? "Editroom is still listening to your clips. Try again in a moment."
+                ? "TheOne is still listening to your clips. Try again in a moment."
                 : "Nobody talks in \(only == nil ? "the edit" : "those clips"), so there were no pauses to cut.")
         }
         guard !cuts.isEmpty else { return LocalPointed.Outcome(said: "The talking is already tight: no pauses long enough to cut.") }
