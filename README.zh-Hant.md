@@ -2,7 +2,7 @@
 
 # <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> TheOne｜Mac 影音剪輯器
 
-[官網](https://jianyinlyu.github.io/TheOne/?lang=zh-Hant) · [下載預覽版 1](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)
+[官網](https://jianyinlyu.github.io/TheOne/?lang=zh-Hant) · [下載預覽版 2](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.2)
 
 TheOne 是開源的 macOS 影音剪輯器，讓你在同一條時間軸剪片、混音、調色，再匯出成片。
 
@@ -20,7 +20,7 @@ TheOne 是開源的 macOS 影音剪輯器，讓你在同一條時間軸剪片、
 
 ## 安裝
 
-下載 [TheOne 預覽版](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)，開啟 DMG 後把 TheOne 拖進「應用程式」。此版採本機簽署，未經 Apple 公證，首次開啟時 macOS 可能會攔截。發行頁附有 SHA-256 校驗值。
+下載 [TheOne 預覽版](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.2)，開啟 DMG 後把 TheOne 拖進「應用程式」。此版採本機簽署，未經 Apple 公證，首次開啟時 macOS 可能會攔截。發行頁附有 SHA-256 校驗值。
 
 TheOne 可以開啟既有的 Editroom `.room` 和 Cut and Play `.cutplay` 專案。兩個 App 可以並存，各自保管設定。
 

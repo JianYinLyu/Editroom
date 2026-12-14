@@ -1,7 +1,7 @@
 const translations = {
   "zh-Hant": {
     heading: "Mac 影音剪輯器",
-    preview: "預覽版 1",
+    preview: "預覽版 2",
     lead: "在同一條時間軸上剪片、混音、調色，匯出成片。",
     download: "下載 Mac 版",
     guide: "使用說明",
@@ -19,7 +19,7 @@ const translations = {
   },
   "zh-Hans": {
     heading: "Mac 音视频剪辑器",
-    preview: "预览版 1",
+    preview: "预览版 2",
     lead: "在同一条时间线上剪辑视频、混音、调色，导出成片。",
     download: "下载 Mac 版",
     guide: "使用说明",
@@ -37,7 +37,7 @@ const translations = {
   },
   ja: {
     heading: "Mac 向け動画・音声エディター",
-    preview: "プレビュー版 1",
+    preview: "プレビュー版 2",
     lead: "動画のカット、音声のミックス、色調整から書き出しまで、ひとつのタイムラインで。",
     download: "Mac 版をダウンロード",
     guide: "使い方",
@@ -55,7 +55,7 @@ const translations = {
   },
   vi: {
     heading: "Trình chỉnh sửa video và âm thanh cho Mac",
-    preview: "Bản xem trước 1",
+    preview: "Bản xem trước 2",
     lead: "Cắt dựng video, trộn âm thanh, chỉnh màu và xuất phim trên cùng một dòng thời gian.",
     download: "Tải cho Mac",
     guide: "Hướng dẫn",

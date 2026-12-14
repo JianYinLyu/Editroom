@@ -2,7 +2,7 @@
 
 # <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> TheOne — Trình chỉnh sửa video và âm thanh cho Mac
 
-[Trang web](https://jianyinlyu.github.io/TheOne/?lang=vi) · [Tải bản xem trước 1](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)
+[Trang web](https://jianyinlyu.github.io/TheOne/?lang=vi) · [Tải bản xem trước 2](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.2)
 
 TheOne là trình biên tập mã nguồn mở dành cho macOS. Bạn có thể cắt dựng video, trộn âm thanh, chỉnh màu và xuất bản dựng ngay trên một dòng thời gian.
 
@@ -20,7 +20,7 @@ Giao diện hỗ trợ tiếng Việt, tiếng Anh, tiếng Trung phồn thể, 
 
 ## Cài đặt
 
-Tải [bản xem trước của TheOne](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1), mở tệp DMG rồi kéo TheOne vào thư mục Ứng dụng. Bản này được ký cục bộ và chưa được Apple công chứng nên macOS có thể chặn ứng dụng khi mở lần đầu. Trang phát hành có mã kiểm tra SHA-256.
+Tải [bản xem trước của TheOne](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.2), mở tệp DMG rồi kéo TheOne vào thư mục Ứng dụng. Bản này được ký cục bộ và chưa được Apple công chứng nên macOS có thể chặn ứng dụng khi mở lần đầu. Trang phát hành có mã kiểm tra SHA-256.
 
 TheOne có thể mở dự án `.room` của Editroom và dự án `.cutplay` của Cut and Play. Bạn có thể cài TheOne và Editroom trên cùng một máy Mac, với cài đặt riêng cho từng ứng dụng.
 
