@@ -2,6 +2,8 @@
 
 # TheOne — Video & Audio Editor for Mac
 
+[Website](https://jianyinlyu.github.io/Editroom/?lang=en) · [Download Preview 1](https://github.com/JianYinLyu/Editroom/releases/tag/theone-v1.3.7-preview.1)
+
 TheOne is an open-source macOS editor for cutting video, mixing sound, grading footage, and exporting a finished edit from one timeline.
 
 ## What you can do
@@ -18,7 +20,7 @@ The interface is available in English, Traditional Chinese, Simplified Chinese, 
 
 ## Install
 
-Download a TheOne DMG from [GitHub Releases](https://github.com/JianYinLyu/Editroom/releases), then drag TheOne into Applications. Each release lists its signing status and SHA-256 checksum.
+Download the [TheOne preview](https://github.com/JianYinLyu/Editroom/releases/tag/theone-v1.3.7-preview.1) and drag TheOne into Applications. This locally signed build hasn’t been notarized by Apple. macOS may block it on first launch. The release includes a SHA-256 checksum.
 
 TheOne can open existing Editroom `.room` and Cut and Play `.cutplay` projects. The two apps can be installed side by side and store their settings independently.
 

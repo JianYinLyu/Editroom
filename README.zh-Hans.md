@@ -2,6 +2,8 @@
 
 # TheOne｜Mac 音视频剪辑器
 
+[官网](https://jianyinlyu.github.io/Editroom/?lang=zh-Hans) · [下载预览版 1](https://github.com/JianYinLyu/Editroom/releases/tag/theone-v1.3.7-preview.1)
+
 TheOne 是一款开源的 macOS 音视频剪辑器，可以在同一条时间线上剪辑视频、混音、调色并导出成片。
 
 ## 主要功能
@@ -18,7 +20,7 @@ TheOne 是一款开源的 macOS 音视频剪辑器，可以在同一条时间线
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/JianYinLyu/Editroom/releases) 下载 TheOne DMG，打开后将 TheOne 拖入「应用程序」。每个发行页面都会注明签名状态和 SHA-256 校验值。
+下载 [TheOne 预览版](https://github.com/JianYinLyu/Editroom/releases/tag/theone-v1.3.7-preview.1)，打开 DMG 后将 TheOne 拖入“应用程序”文件夹。此版本采用本地签名，未经 Apple 公证，首次打开时 macOS 可能会阻止运行。发布页提供 SHA-256 校验值。
 
 TheOne 可以打开已有的 Editroom `.room` 和 Cut and Play `.cutplay` 项目。两款 App 可以同时安装，各自保存设置。
 
