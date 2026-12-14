@@ -1,6 +1,6 @@
 [English](README.md) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [日本語](README.ja.md) · [Tiếng Việt](README.vi.md)
 
-# TheOne｜Mac 向け動画・音声エディター
+# <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> TheOne｜Mac 向け動画・音声エディター
 
 [ウェブサイト](https://jianyinlyu.github.io/TheOne/?lang=ja) · [プレビュー版 1 をダウンロード](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)
 

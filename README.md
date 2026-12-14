@@ -1,6 +1,6 @@
 [English](README.md) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [日本語](README.ja.md) · [Tiếng Việt](README.vi.md)
 
-# TheOne — Video & Audio Editor for Mac
+# <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> TheOne — Video & Audio Editor for Mac
 
 [Website](https://jianyinlyu.github.io/TheOne/?lang=en) · [Download Preview 1](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)
 

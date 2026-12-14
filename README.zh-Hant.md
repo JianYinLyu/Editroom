@@ -1,6 +1,6 @@
 [English](README.md) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [日本語](README.ja.md) · [Tiếng Việt](README.vi.md)
 
-# TheOne｜Mac 影音剪輯器
+# <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> TheOne｜Mac 影音剪輯器
 
 [官網](https://jianyinlyu.github.io/TheOne/?lang=zh-Hant) · [下載預覽版 1](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)
 
