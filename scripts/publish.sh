@@ -13,4 +13,4 @@ notes=$3
 name="TheOne-$version-arm64.dmg"
 (cd dist && shasum -a 256 -c "$name.sha256")
 gh release create "$tag" "dist/$name" "dist/$name.sha256" \
-  --repo JianYinLyu/Editroom --verify-tag --draft --title "TheOne $version" --notes-file "$notes"
+  --repo JianYinLyu/TheOne --verify-tag --draft --title "TheOne $version" --notes-file "$notes"

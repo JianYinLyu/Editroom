@@ -2,7 +2,7 @@
 
 # TheOne｜Mac 向け動画・音声エディター
 
-[ウェブサイト](https://jianyinlyu.github.io/Editroom/?lang=ja) · [プレビュー版 1 をダウンロード](https://github.com/JianYinLyu/Editroom/releases/tag/theone-v1.3.7-preview.1)
+[ウェブサイト](https://jianyinlyu.github.io/TheOne/?lang=ja) · [プレビュー版 1 をダウンロード](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1)
 
 TheOne は、1 本のタイムラインで動画編集、音声ミックス、カラーグレーディング、書き出しまで行える macOS 向けのオープンソースエディターです。
 
@@ -20,7 +20,7 @@ TheOne は、1 本のタイムラインで動画編集、音声ミックス、�
 
 ## インストール
 
-[TheOne プレビュー版](https://github.com/JianYinLyu/Editroom/releases/tag/theone-v1.3.7-preview.1) の DMG を開き、TheOne を「アプリケーション」にドラッグします。ローカル署名のみで Apple の公証を受けていないため、初回起動時に macOS が実行をブロックする場合があります。SHA-256 チェックサムはリリースページで確認できます。
+[TheOne プレビュー版](https://github.com/JianYinLyu/TheOne/releases/tag/theone-v1.3.7-preview.1) の DMG を開き、TheOne を「アプリケーション」にドラッグします。ローカル署名のみで Apple の公証を受けていないため、初回起動時に macOS が実行をブロックする場合があります。SHA-256 チェックサムはリリースページで確認できます。
 
 Editroom の `.room` プロジェクトと、Cut and Play の `.cutplay` プロジェクトを開けます。TheOne と Editroom は同じ Mac にインストールでき、設定はアプリごとに保存されます。
 

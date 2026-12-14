@@ -103,7 +103,7 @@ function displayLanguage(lang) {
   picker.value = lang;
   const suffix = lang === "en" ? "" : "." + lang;
   document.querySelector("#readme").href =
-    "https://github.com/JianYinLyu/Editroom/blob/main/README" + suffix + ".md";
+    "https://github.com/JianYinLyu/TheOne/blob/main/README" + suffix + ".md";
 }
 
 const url = new URL(location.href);
