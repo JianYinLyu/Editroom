@@ -333,6 +333,17 @@
         }
       }
     },
+    "Add Model…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增模型…"
+          }
+        }
+      }
+    },
     "Add Solid": {
       "extractionState": "stale",
       "localizations": {
@@ -514,6 +525,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apple Intelligence"
+          }
+        }
+      }
+    },
+    "Apple Intelligence, on this Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence，在這台 Mac 上執行"
           }
         }
       }
@@ -748,6 +770,17 @@
         }
       }
     },
+    "Blend": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "混合模式"
+          }
+        }
+      }
+    },
     "Blue": {
       "extractionState": "stale",
       "localizations": {
@@ -904,6 +937,17 @@
         }
       }
     },
+    "ChatGPT edits for you through the ChatGPT app on this Mac. Install it, then come back to connect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT 透過這台 Mac 上的 ChatGPT App 幫你剪輯。安裝後回到這裡連線。"
+          }
+        }
+      }
+    },
     "Check for Updates…": {
       "extractionState": "stale",
       "localizations": {
@@ -1054,6 +1098,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "清晰人聲"
+          }
+        }
+      }
+    },
+    "Click Install in the Claude app to finish ·": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Claude App 中點選「安裝」以完成 ·"
           }
         }
       }
@@ -1266,6 +1321,17 @@
         }
       }
     },
+    "Connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連線"
+          }
+        }
+      }
+    },
     "Connected apps use your own Claude or ChatGPT plan; no API key needed. Disconnecting stops Editroom answering that app, for Magic and for edits you ask for in the app.": {
       "localizations": {
         "zh-Hant": {
@@ -1364,6 +1430,17 @@
         }
       }
     },
+    "Copy Blend": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷貝混合模式"
+          }
+        }
+      }
+    },
     "Copy Grade": {
       "extractionState": "stale",
       "localizations": {
@@ -1371,6 +1448,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷貝調色"
+          }
+        }
+      }
+    },
+    "Copy Grain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷貝顆粒"
           }
         }
       }
@@ -2410,6 +2498,17 @@
         }
       }
     },
+    "For Magic, also": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要在 Magic 中使用，還需要"
+          }
+        }
+      }
+    },
     "Format": {
       "extractionState": "stale",
       "localizations": {
@@ -2541,6 +2640,17 @@
         }
       }
     },
+    "Gemini edits for you through Google's Antigravity app on this Mac. Install it, then come back to connect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 透過這台 Mac 上的 Google Antigravity App 幫你剪輯。安裝後回到這裡連線。"
+          }
+        }
+      }
+    },
     "General": {
       "extractionState": "stale",
       "localizations": {
@@ -2570,6 +2680,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "取得 %@ App"
+          }
+        }
+      }
+    },
+    "Get the Antigravity CLI": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得 Antigravity CLI"
           }
         }
       }
@@ -2618,6 +2739,17 @@
         }
       }
     },
+    "Grade": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調色"
+          }
+        }
+      }
+    },
     "Graded": {
       "extractionState": "stale",
       "localizations": {
@@ -2625,6 +2757,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "已調色"
+          }
+        }
+      }
+    },
+    "Grain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顆粒"
           }
         }
       }
@@ -3033,6 +3176,17 @@
         }
       }
     },
+    "Let ChatGPT edit for you, with your ChatGPT plan. Nothing is shared until you ask it to make an edit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用你的 ChatGPT 方案讓 ChatGPT 幫你剪輯。提出剪輯要求前不會分享資料。"
+          }
+        }
+      }
+    },
     "Let Claude edit for you, with your Claude plan. Nothing is shared until you ask it to make an edit.": {
       "extractionState": "manual",
       "localizations": {
@@ -3040,6 +3194,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用你的 Claude 方案，讓 Claude 幫你剪輯。在你提出剪輯要求前，不會分享任何內容。"
+          }
+        }
+      }
+    },
+    "Let Gemini edit for you, with your Google plan. It works through Antigravity on this Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用你的 Google 方案讓 Gemini 幫你剪輯。它透過這台 Mac 上的 Antigravity 執行。"
           }
         }
       }
@@ -3251,6 +3416,17 @@
         }
       }
     },
+    "Look expects": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LUT 輸入"
+          }
+        }
+      }
+    },
     "Loop Playback": {
       "extractionState": "stale",
       "localizations": {
@@ -3344,6 +3520,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Magic 能為你自動剪輯：在本機快速剪輯，或由 Claude／ChatGPT 依你的需求編排。關閉會隱藏 Magic 按鈕。"
+          }
+        }
+      }
+    },
+    "Magic runs Gemini with Antigravity's command-line agent and your Antigravity sign-in. Install it once, then come back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic 透過 Antigravity 的命令列代理與你的登入帳號執行 Gemini。安裝後再回到這裡。"
           }
         }
       }
@@ -3783,6 +3970,28 @@
         }
       }
     },
+    "Not connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未連線"
+          }
+        }
+      }
+    },
+    "Not on this Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台 Mac 尚未安裝"
+          }
+        }
+      }
+    },
     "Not on this Mac.": {
       "extractionState": "stale",
       "localizations": {
@@ -4036,6 +4245,17 @@
         }
       }
     },
+    "Paste Blend": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上混合模式"
+          }
+        }
+      }
+    },
     "Paste Equalizer": {
       "extractionState": "stale",
       "localizations": {
@@ -4065,6 +4285,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "貼上調色至 %lld 個片段"
+          }
+        }
+      }
+    },
+    "Paste Grain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上顆粒"
           }
         }
       }
@@ -6114,6 +6345,17 @@
         }
       }
     },
+    "Which AI and model makes the edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇負責剪輯的 AI 與模型"
+          }
+        }
+      }
+    },
     "Which way the shadow falls: 0° up, 90° right, 180° down": {
       "extractionState": "stale",
       "localizations": {
@@ -6329,6 +6571,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "縮放動畫：在片段期間於全畫面與此縮放比例間平滑變化"
+          }
+        }
+      }
+    },
+    "get the Antigravity CLI": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得 Antigravity CLI"
           }
         }
       }

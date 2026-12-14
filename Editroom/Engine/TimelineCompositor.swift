@@ -53,6 +53,9 @@ struct RenderLayer {
     /// Added effects that are on (nil when there's none, or it's switched off).
     let mask: ClipMask?
     let greenScreen: ChromaKey?
+    let grain: FilmGrain?
+    /// A blend mode or opacity (nil: Normal at full opacity, drawn over what's under it as ever).
+    let blend: ClipBlend?
     let dropShadow: TextShadow?
     /// Hue/Saturation and Levels, as one colour table (nil: neither, or both off).
     let adjust: Data?
@@ -77,6 +80,8 @@ struct RenderLayer {
         let effects = clip.kind == .video || clip.kind == .image || clip.kind == .solid
         mask = effects ? clip.mask.flatMap { $0.on ? $0 : nil } : nil
         greenScreen = effects ? clip.greenScreen.flatMap { $0.on ? $0 : nil } : nil
+        grain = effects ? clip.grain.flatMap { $0.on && $0.amount > 0 ? $0 : nil } : nil
+        blend = effects ? clip.blend.flatMap { $0.on && !$0.isNeutral ? $0 : nil } : nil
         // The mask's own shadow (a Drop Shadow added before there was one is still drawn).
         dropShadow = effects ? (mask?.dropShadow ?? clip.dropShadow.flatMap { $0.on ? $0 : nil }) : nil
         let footage = clip.kind == .video || clip.kind == .image
@@ -103,6 +108,7 @@ struct RenderLayer {
         if fadeOut > 0 { o = min(o, outCurve.apply((fadeEnd - ft) / fadeOut)) }
         if let r = reveal, r.kind != .wipe { o *= r.progress(t) }
         if let c = conceal { o *= 1 - c.progress(t) }
+        if let blend { o *= blend.opacity / 100 }
         return max(0, min(1, o))
     }
 
@@ -116,7 +122,9 @@ struct RenderLayer {
     /// True when this layer is 100% opaque and covers every pixel of `canvas` at time `t`,
     /// allowing the compositor to skip decoding and rendering all layers underneath it.
     func occludesCanvas(at t: Double, opacity: Double) -> Bool {
-        guard fillsCanvas, opacity >= 0.999, mask == nil, greenScreen == nil, dropShadow == nil, wipe(at: t) == nil else {
+        // A blend mode shows what's under it, so that's still drawn.
+        guard fillsCanvas, opacity >= 0.999, mask == nil, greenScreen == nil, dropShadow == nil, wipe(at: t) == nil,
+              (blend?.mode ?? .normal) == .normal else {
             return false
         }
         if let tf = transform?.at(t - fadeStart) {
@@ -305,6 +313,13 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
 
     /// The frame at timeline time `t`: every layer showing then, bottom first. `picture` gives a video
     /// layer's own frame, as it comes from the file (the player's decoded frame, or a scrub frame).
+    /// A layer's picture on what's under it: over it, or blended with it by its blend mode (its opacity is in its
+    /// alpha already, so a half-opaque blend is half the way from what's under it to the blend, as Photoshop's).
+    static func place(_ image: CIImage, over base: CIImage, _ blend: ClipBlend?) -> CIImage {
+        guard let filter = blend?.mode.filter else { return image.composited(over: base) }
+        return image.applyingFilter(filter, parameters: [kCIInputBackgroundImageKey: base])
+    }
+
     static func compose(_ instruction: TimelineInstruction, at t: Double, output: CGSize,
                         picture: (Int, RenderLayer) -> CIImage?) -> CIImage {
         let size = instruction.canvas
@@ -377,6 +392,9 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                     .concatenating(CGAffineTransform(translationX: cx + tf.x * size.width, y: cy - tf.y * size.height))
                 image = image.transformed(by: m)
             }
+            // Grain before the grade, as film's is in the picture before it's printed or graded: a warm grade warms
+            // it and the contrast shapes it. Where the clip is in the frame, so it's the same size on a smaller clip.
+            if let grain = layer.grain { image = ClipEffects.grain(image, grain, at: t, canvas: size) }
             // Grade and Hue/Saturation/Levels: in HDR, convert to HLG once around both cubes instead of twice.
             if layer.cube != nil || layer.adjust != nil {
                 let clipBounds = image.extent
@@ -411,11 +429,11 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                 ])
             }
             if let base = out {
-                out = image.composited(over: base)
+                out = Self.place(image, over: base, layer.blend)
             } else if layer.occludesCanvas(at: t, opacity: opacity) {
                 out = image
             } else {
-                out = image.composited(over: CIImage(color: .black).cropped(to: frame))
+                out = Self.place(image, over: CIImage(color: .black).cropped(to: frame), layer.blend)
             }
         }
         var composed = out ?? CIImage(color: .black).cropped(to: frame)

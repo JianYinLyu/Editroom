@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The Magic button's popover. A switch (like the timeline's select and cut tools) picks Claude,
-/// ChatGPT or Local. An AI that's ready shows the prompt; one that isn't walks through connecting it
-/// right here. Disconnecting lives in AI Agents.
+/// The Magic button's popover. The chip under the prompt picks Claude, ChatGPT, Gemini or Local and the model.
+/// An AI that's ready shows the prompt; one that isn't walks through connecting it right here, and once it's
+/// connected the prompt shows. Disconnecting lives in Settings › Magic.
 struct MagicPopover: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var ai: MagicAgent
@@ -16,28 +16,26 @@ struct MagicPopover: View {
         get { ai.prompt }
         nonmutating set { ai.prompt = newValue }
     }
-    /// Just connected from here: a moment to say so before the prompt.
-    @State private var justConnected: MagicAgent.Kind?
-    /// Connecting started from here (so finishing it shows "connected").
-    @State private var connecting: MagicAgent.Kind?
 
     private var hasEdit: Bool { model.project.clips.contains { $0.kind != .audio } }
 
+    /// The prompt (and its own chip) shows: Local, or an AI that's set up.
+    private var showsPrompt: Bool {
+        guard let kind = ai.tab.kind else { return true }
+        return ai.installed(kind) && !(kind == .claude && connections.states[.claude] == .waiting)
+            && ai.connected(kind) && ai.runnable(kind)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AITabs(selection: $ai.tab)
             content
-                .padding(.top, 12)
         }
         .padding(14)
         .frame(width: 380)
         .background(Theme.panel)
-        .onAppear { connections.refresh() }
-        .onChange(of: ai.available) { _, now in
-            if let k = connecting, now.contains(k) {
-                justConnected = k
-                connecting = nil
-            }
+        .onAppear {
+            connections.refresh()
+            if !ai.shownTabs.contains(ai.tab), let first = ai.shownTabs.first { ai.tab = first }
         }
     }
 
@@ -45,48 +43,47 @@ struct MagicPopover: View {
 
     @ViewBuilder private var content: some View {
         if let kind = ai.tab.kind {
-            if justConnected == kind {
-                Centered(logo: AppLogo(kind: kind, size: 36), title: String(format: "%@ is connected".localized, kind.name),
-                         text: (kind == .claude ? "Tell it what to make. You can disconnect any time in AI Agents."
-                                                : "Tell it what to make. To edit from the ChatGPT app as well, quit and reopen it once.").localized) {
-                    PillButton(title: "Continue", prominent: true) { justConnected = nil }
-                }
-            } else if !ai.installed(kind) {
-                Centered(logo: AppLogo(kind: kind, size: 36), title: String(format: "Get the %@ app".localized, kind.name),
-                         text: (kind == .claude ? "Claude edits for you through the Claude app on this Mac. Install it, then come back to connect."
-                                                : "ChatGPT edits for you through Codex in the ChatGPT app on this Mac. Install it, then come back to connect.").localized) {
-                    PillButton(title: String(format: "Download %@".localized, kind.name), prominent: true) {
-                        if let url = (kind == .claude ? AgentApp.claude : AgentApp.chatgpt).download { NSWorkspace.shared.open(url) }
+            let plan = String(format: "Uses your %@ plan".localized, kind == .gemini ? "Google" : kind.name)
+            if !ai.installed(kind) {
+                Centered(logo: AppLogo(kind: kind, size: 32), chip: AnyView(AIChip(ai: ai, addModel: addModel)), note: plan, title: String(format: "Get the %@ app".localized, kind.app.title),
+                         text: kind == .claude ? "Claude edits for you through the Claude app on this Mac. Install it, then come back to connect."
+                             : kind == .gemini ? "Gemini edits for you through Google's Antigravity app on this Mac. Install it, then come back to connect."
+                             : "ChatGPT edits for you through the ChatGPT app on this Mac. Install it, then come back to connect.") {
+                    PillButton(title: String(format: "Download %@".localized, kind.app.title), prominent: true) {
+                        if let url = (kind == .claude ? AgentApp.claude : kind.app).download { NSWorkspace.shared.open(url) }
                     }
                 }
             } else if kind == .claude, connections.states[.claude] == .waiting {
-                Centered(logo: AppLogo(kind: kind, size: 36), title: "Finish in the Claude app".localized,
-                         text: "Claude is asking whether to add Editroom. Click Install there and this updates by itself.".localized) {
+                Centered(logo: AppLogo(kind: kind, size: 32), chip: AnyView(AIChip(ai: ai, addModel: addModel)), note: plan, title: "Finish in the Claude app",
+                         text: "Claude is asking whether to add Editroom. Click Install there and this updates by itself.") {
                     HStack(spacing: 8) {
-                        PillButton(title: "Cancel", prominent: false) {
-                            connecting = nil
-                            connections.cancelWaiting()
-                        }
+                        PillButton(title: "Cancel", prominent: false) { connections.cancelWaiting() }
                         PillButton(title: "Open Claude again", prominent: false) { connections.reopenClaude() }
                     }
                 }
             } else if !ai.connected(kind) {
-                Centered(logo: AppLogo(kind: kind, size: 36), title: String(format: "Connect %@".localized, kind.name),
-                         text: (kind == .claude ? "Let Claude edit for you, with your Claude plan. Nothing is shared until you ask it to make an edit."
-                                                : "Let ChatGPT edit for you, with your ChatGPT plan. It works through Codex in the ChatGPT app.").localized) {
-                    VStack(spacing: 7) {
-                        PillButton(title: String(format: "Connect %@".localized, kind.name), prominent: true) { connect(kind) }
-                        Text("No API key needed").font(.system(size: 10.5)).foregroundStyle(Theme.textFaint)
-                    }
+                Centered(logo: AppLogo(kind: kind, size: 32), chip: AnyView(AIChip(ai: ai, addModel: addModel)), note: plan, title: String(format: "Connect %@".localized, kind.name),
+                         text: kind == .claude ? "Let Claude edit for you, with your Claude plan. Nothing is shared until you ask it to make an edit."
+                             : kind == .gemini ? "Let Gemini edit for you, with your Google plan. It works through Antigravity on this Mac."
+                             : "Let ChatGPT edit for you, with your ChatGPT plan. Nothing is shared until you ask it to make an edit.") {
+                    PillButton(title: "Connect", prominent: true) { connect(kind) }
                 }
                 if case .failed(let why) = connections.states[app(for: kind)] {
-                    Text(why).font(.system(size: 11)).foregroundStyle(Color(hex: 0xE5735C)).frame(maxWidth: .infinity).padding(.top, 6)
+                    Text(why.localized).font(.system(size: 11)).foregroundStyle(Color(hex: 0xE5735C)).frame(maxWidth: .infinity).padding(.top, 6)
+                }
+            } else if !ai.runnable(kind), kind == .gemini {
+                // Connected, but Magic runs Antigravity's CLI, which is a separate install from Google.
+                Centered(logo: AppLogo(kind: kind, size: 32), chip: AnyView(AIChip(ai: ai, addModel: addModel)), note: plan, title: "Get the Antigravity CLI",
+                         text: "Magic runs Gemini with Antigravity's command-line agent and your Antigravity sign-in. Install it once, then come back.") {
+                    PillButton(title: "Get the Antigravity CLI", prominent: true) {
+                        if let url = URL(string: "https://antigravity.google/product/antigravity-cli") { NSWorkspace.shared.open(url) }
+                    }
                 }
             } else if !ai.runnable(kind) {
                 // Connected for use from the Claude app, but Magic runs Claude Code, which the Claude
                 // app installs the first time its Code tab is opened.
-                Centered(logo: AppLogo(kind: kind, size: 36), title: "Open Claude Code once".localized,
-                         text: "Magic uses Claude Code, which comes with the Claude app. Open the Claude app's Code tab once, then come back.".localized) {
+                Centered(logo: AppLogo(kind: kind, size: 32), chip: AnyView(AIChip(ai: ai, addModel: addModel)), note: plan, title: "Open Claude Code once",
+                         text: "Magic uses Claude Code, which comes with the Claude app. Open the Claude app's Code tab once, then come back.") {
                     PillButton(title: "Open Claude", prominent: true) {
                         if let url = AgentConnect.appURL(AgentConnect.claudeBundleID) {
                             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
@@ -94,11 +91,9 @@ struct MagicPopover: View {
                     }
                 }
             } else {
-                PromptForm(model: model, ai: ai, kind: kind, request: $ai.prompt, hasEdit: hasEdit,
-                           manage: { close(); model.showAgents = true }) { go(kind) }
+                PromptForm(model: model, ai: ai, kind: kind, request: $ai.prompt, hasEdit: hasEdit) { go(kind) }
             }
         } else {
-            // Laid out like the AI tabs, with ideas Local can do.
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text((hasEdit ? "What should change?" : "What should it make?").localized)
@@ -131,17 +126,9 @@ struct MagicPopover: View {
                         .padding(.bottom, 11)
                 }
                 HStack(alignment: .center, spacing: 5) {
-                    // Where the AI tabs pick a model: Local always uses Apple's, so plain text, not a chip.
-                    if LocalBrain.available {
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "apple.logo").font(.system(size: 10, weight: .semibold))
-                                Text("Apple Intelligence").font(.system(size: 11, weight: .medium))
-                            }
-                            .foregroundStyle(Theme.textDim)
-                            .padding(.leading, 2)
-                            PlanNote(text: "On this Mac".localized)
-                        }
+                    VStack(alignment: .leading, spacing: 5) {
+                        AIChip(ai: ai, addModel: addModel)
+                        PlanNote(text: "Apple Intelligence, on this Mac")
                     }
                     Spacer()
                     PillButton(title: "Make it", prominent: true, action: goLocal)
@@ -153,26 +140,25 @@ struct MagicPopover: View {
 
     // MARK: Actions
 
-    private func app(for kind: MagicAgent.Kind) -> AgentApp {
-        switch kind {
-        case .chatgpt: .chatgpt
-        // The Claude app's extension; Claude Code when there's no Claude app.
-        case .claude: AgentConnect.appURL(AgentConnect.claudeBundleID) != nil ? .claude : .claudeCode
-        }
-    }
+    // The Claude app's extension (Claude Code when there's no Claude app), ChatGPT's Codex, or Antigravity.
+    private func app(for kind: MagicAgent.Kind) -> AgentApp { kind.app }
 
+    /// Connected, it goes straight to the prompt.
     private func connect(_ kind: MagicAgent.Kind) {
-        connecting = kind
         // Connecting an AI here means letting AI apps in.
         if !server.enabled { server.enabled = true }
         let app = app(for: kind)
         if connections.states[app] == .connected {
             connections.refresh()
-            justConnected = kind
-            connecting = nil
         } else {
             connections.connect(app)
         }
+    }
+
+    /// Settings › Magic, to connect an AI.
+    private func addModel() {
+        close()
+        model.showAgents = true
     }
 
     private func goLocal() {
@@ -185,7 +171,7 @@ struct MagicPopover: View {
 
     private func go(_ kind: MagicAgent.Kind) {
         close()
-        model.addMagicPrompt(request, tab: kind == .claude ? .claude : .chatgpt)
+        model.addMagicPrompt(request, tab: MagicAgent.Tab(rawValue: kind.rawValue) ?? .claude)
         ai.start(request: request, with: kind, model: model)
         request = ""
     }
@@ -193,62 +179,27 @@ struct MagicPopover: View {
 
 // MARK: Pieces
 
-/// Claude, ChatGPT or Local, in the style of the timeline's select and cut switch.
-private struct AITabs: View {
-    @Binding var selection: MagicAgent.Tab
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(MagicAgent.Tab.allCases) { tab in
-                AITab(tab: tab, on: selection == tab) { selection = tab }
-            }
-        }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg))
-    }
-}
-
-private struct AITab: View {
-    let tab: MagicAgent.Tab
-    let on: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if let kind = tab.kind {
-                    AppLogo(kind: kind, size: 15).opacity(on ? 1 : 0.8)
-                } else {
-                    // Local runs on Apple Intelligence: Apple's mark, as the other tabs show their maker's.
-                    Image(systemName: "apple.logo").font(.system(size: 12.5, weight: .semibold))
-                        .frame(width: 15, height: 15)
-                        .offset(y: -1.5)
-                }
-                Text(tab.name.localized).font(.system(size: 11.5, weight: .semibold))
-            }
-            .foregroundStyle(on || hovering ? Theme.text : Theme.textDim)
-            .frame(maxWidth: .infinity)
-            .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Theme.raised : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.ink.opacity(on ? 0.1 : 0)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
-    }
-}
-
 /// An AI's own app icon, from the app on this Mac.
 struct AppLogo: View {
     let kind: MagicAgent.Kind
     let size: CGFloat
 
-    private var icon: NSImage? {
-        let ids = kind == .claude ? [AgentConnect.claudeBundleID] : AgentConnect.chatgptBundleIDs
+    private var icon: NSImage? { Self.icon(kind) }
+
+    static func icon(_ kind: MagicAgent.Kind) -> NSImage? {
+        let ids = kind == .claude ? [AgentConnect.claudeBundleID] : kind == .gemini ? [AgentConnect.antigravityBundleID] : AgentConnect.chatgptBundleIDs
         guard let url = ids.lazy.compactMap(AgentConnect.appURL).first else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
+    }
+
+    /// The icon at menu size.
+    static func menuIcon(_ kind: MagicAgent.Kind) -> NSImage? {
+        guard let big = icon(kind) else { return nil }
+        let small = NSImage(size: NSSize(width: 16, height: 16))
+        small.lockFocus()
+        big.draw(in: NSRect(x: 0, y: 0, width: 16, height: 16))
+        small.unlockFocus()
+        return small
     }
 
     var body: some View {
@@ -265,32 +216,49 @@ struct AppLogo: View {
     }
 }
 
-/// A centred step: logo, title, a line or two, and its buttons.
+/// A step to set an AI up, the prompt's height so the popover doesn't change size: logo, title and a line or two
+/// in the middle, then the AI chip and the step's buttons where the prompt's are.
 private struct Centered<Buttons: View>: View {
     let logo: AppLogo
+    let chip: AnyView
+    /// Under the chip, as under the prompt's.
+    let note: String
     let title: String
     let text: String
     @ViewBuilder let buttons: () -> Buttons
 
+    /// The prompt's own height: its heading, box and bottom row.
+    static var height: CGFloat { 151 }
+
     var body: some View {
         VStack(spacing: 0) {
-            logo.padding(.bottom, 9)
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .padding(.bottom, 4)
-            Text(text)
-                .font(.system(size: 11.5))
-                .foregroundStyle(Theme.textDim)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 12)
-            buttons()
+            VStack(spacing: 0) {
+                logo.padding(.bottom, 7)
+                Text(title.localized)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.bottom, 3)
+                Text(text.localized)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.textDim)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The prompt's bottom row, to the point: the chip with its line under it, and the button where Make it is.
+            HStack(alignment: .center, spacing: 5) {
+                VStack(alignment: .leading, spacing: 5) {
+                    chip
+                    PlanNote(text: note)
+                }
+                Spacer()
+                buttons()
+            }
+            .padding(.top, 11)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .frame(height: Self.height)
     }
 }
 
@@ -301,7 +269,6 @@ private struct PromptForm: View {
     let kind: MagicAgent.Kind
     @Binding var request: String
     let hasEdit: Bool
-    let manage: () -> Void
     let go: () -> Void
 
     private static let make: [Idea] = [
@@ -362,10 +329,10 @@ private struct PromptForm: View {
                 // The model, and whose plan it uses, under it.
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
-                        ModelChip(ai: ai, kind: kind, manage: manage)
+                        AIChip(ai: ai)
                         EffortChip(ai: ai, kind: kind)
                     }
-                    PlanNote(text: String(format: "Uses your %@ plan".localized, kind.name))
+                    PlanNote(text: String(format: "Uses your %@ plan".localized, kind == .gemini ? "Google" : kind.name))
                 }
                 Spacer()
                 PillButton(title: "Make it", prominent: true, action: go)
@@ -556,7 +523,7 @@ private struct MenuIcon: View {
 private struct PlanNote: View {
     let text: String
     var body: some View {
-        Text(text)
+        Text(text.localized)
             .font(.system(size: 10.5))
             .foregroundStyle(Theme.textFaint)
             .padding(.leading, 4)
@@ -636,12 +603,14 @@ private struct PromptBox: View {
                 Text(placeholder)
                     .font(Self.font)
                     .foregroundStyle(Theme.textFaint)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                     .allowsHitTesting(false)
             }
             MentionField(text: $text, media: model.project.assets, clips: MagicMention.clipLabels(model.project),
                          markers: MagicMention.markerLabels(model.project), folders: MagicMention.folderLabels(model.project), onQuery: { query = $0 }, onKey: key, controller: controller)
+                // 9 plus the field's own 5: the text starts where the placeholder does, 14 in.
+                .padding(.horizontal, 9)
                 .padding(.vertical, 9)
         }
         .frame(height: height, alignment: .topLeading)
@@ -650,7 +619,7 @@ private struct PromptBox: View {
         .background(alignment: .topLeading) {
             Text(text.isEmpty ? placeholder : text + " ")
                 .font(Self.font)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .fixedSize(horizontal: false, vertical: true)
                 .hidden()
@@ -941,35 +910,105 @@ private struct ChipLabel: View {
     }
 }
 
-private struct ModelChip: View {
+/// The AI and its model, in one menu: a row for each AI shown in Magic (Settings › Magic) with its logo, its models
+/// in a submenu (or, not set up yet, picking it shows how), and Local. Picking one switches the popover to it.
+/// An AppKit menu, made by hand like Ideas and History.
+private struct AIChip: View {
     @ObservedObject var ai: MagicAgent
-    let kind: MagicAgent.Kind
-    let manage: () -> Void
+    /// With only Local to pick, the menu offers this: Settings › Magic, to add an AI.
+    var addModel: (() -> Void)? = nil
+    @State private var anchor = MenuAnchor()
 
     var body: some View {
-        let options = ai.models(for: kind)
-        Menu {
-            Picker("Model", selection: Binding(
-                get: { ai.model(for: kind) },
-                set: { id in
-                    // Keep the effort if the new model has it.
-                    let e = ai.effort(for: kind)
-                    let option = options.first { $0.id == id }
-                    ai.setModel(id, effort: option?.efforts.contains(e) == true ? e : option?.defaultEffort ?? e, for: kind)
-                })) {
-                ForEach(options) { m in
-                    Text(m.name).badge(m.blurb.isEmpty ? nil : Text(m.blurb.localized)).tag(m.id)
+        Button(action: open) {
+            HStack(spacing: 5) {
+                if let kind = ai.tab.kind {
+                    AppLogo(kind: kind, size: 13)
+                } else {
+                    Image(systemName: "apple.logo").font(.system(size: 10.5, weight: .semibold))
                 }
+                Text(title).font(.system(size: 11, weight: .medium))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.7)
             }
-            .pickerStyle(.inline)
-        } label: {
-            ChipLabel(title: ai.modelName(for: kind))
+            .foregroundStyle(Theme.chip)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(Capsule().fill(Theme.ink.opacity(0.07)))
+            .contentShape(Capsule())
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
-        .help(String(format: "Which %@ model makes the edit".localized, kind.name))
+        .background(AnchorView(anchor: anchor))
+        .help("Which AI and model makes the edit".localized)
+    }
+
+    /// An AI's models, the one in use ticked.
+    private func modelsMenu(_ tab: MagicAgent.Tab, _ kind: MagicAgent.Kind) -> NSMenu {
+        let models = NSMenu()
+        models.autoenablesItems = false
+        for m in ai.models(for: kind) {
+            models.addItem(ActionItem(m.name, checked: ai.tab == tab && ai.model(for: kind) == m.id) {
+                // Keep the effort if the new model has it.
+                let e = ai.effort(for: kind)
+                ai.setModel(m.id, effort: m.efforts.contains(e) ? e : m.defaultEffort, for: kind)
+                ai.tab = tab
+            })
+        }
+        return models
+    }
+
+    private func open() {
+        // Just one AI, set up: its models at once, with no AI to pick first.
+        if ai.shownTabs.count == 1, let tab = ai.shownTabs.first, let kind = tab.kind, ai.available.contains(kind) {
+            return anchor.popUp(modelsMenu(tab, kind))
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for tab in ai.shownTabs {
+            let row: NSMenuItem
+            if let kind = tab.kind {
+                if ai.available.contains(kind) {
+                    row = NSMenuItem(title: kind.name, action: nil, keyEquivalent: "")
+                    row.submenu = modelsMenu(tab, kind)
+                } else {
+                    row = ActionItem(kind.name) { ai.tab = tab }
+                }
+                row.attributedTitle = Self.titled(kind.name, AppLogo.menuIcon(kind))
+            } else {
+                row = ActionItem("Local".localized) { ai.tab = .local }
+                let apple = NSImage(systemSymbolName: "apple.logo", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [.labelColor])))
+                row.attributedTitle = Self.titled("Local".localized, apple)
+            }
+            row.state = ai.tab == tab ? .on : .off
+            menu.addItem(row)
+        }
+        if ai.shownTabs == [.local], let addModel {
+            menu.addItem(.separator())
+            menu.addItem(ActionItem("Add Model…".localized, addModel))
+        }
+        anchor.popUp(menu)
+    }
+
+    /// A row's name with its logo in front, in the title itself: this menu doesn't draw items' own images.
+    private static func titled(_ name: String, _ icon: NSImage?) -> NSAttributedString {
+        let font = NSFont.menuFont(ofSize: 0)
+        let out = NSMutableAttributedString()
+        if let icon {
+            let a = NSTextAttachment()
+            a.image = icon
+            a.bounds = CGRect(x: 0, y: (font.capHeight - 16) / 2, width: 16, height: 16)
+            out.append(NSAttributedString(attachment: a))
+            out.append(NSAttributedString(string: "  "))
+        }
+        out.append(NSAttributedString(string: name))
+        out.addAttribute(.font, value: font, range: NSRange(location: 0, length: out.length))
+        return out
+    }
+
+    private var title: String {
+        guard let kind = ai.tab.kind else { return "Local" }
+        return ai.available.contains(kind) ? ai.modelName(for: kind) : kind.name
     }
 }
 
@@ -984,11 +1023,12 @@ private struct EffortChip: View {
                 get: { ai.effort(for: kind) },
                 set: { ai.setModel(ai.model(for: kind), effort: $0, for: kind) })) {
                 ForEach(efforts, id: \.self) { e in
-                    let blurb = MagicAgent.effortBlurb(e)
-                    Text(MagicAgent.effortName(e).localized).badge(blurb.isEmpty ? nil : Text(blurb.localized)).tag(e)
+                    Text(MagicAgent.effortName(e).localized).tag(e)
                 }
             }
             .pickerStyle(.inline)
+            // No "Effort" heading: the chip says what it is.
+            .labelsHidden()
         } label: {
             ChipLabel(symbol: "gauge.with.dots.needle.33percent", title: MagicAgent.effortName(ai.effort(for: kind)))
         }

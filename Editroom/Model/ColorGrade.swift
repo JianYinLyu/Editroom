@@ -26,6 +26,14 @@ struct ColorGrade: Codable, Hashable {
     var highlightsLevel = 0.0
     /// Switched off (Grade's eye): kept, but the clip is shown and exported without it.
     var off = false
+    /// A .cube look made for Log footage: an Apple Log clip's original image goes to it, not converted to Rec.709
+    /// first. Nil is no (projects from before it, and every look that isn't a .cube file).
+    var lookIsLog: Bool?
+
+    /// The look is a .cube file (not one of Editroom's own).
+    var hasCubeLook: Bool { look.map { BuiltInLook.named($0) == nil } ?? false }
+    /// An Apple Log clip with this grade keeps its Log image for the look.
+    var keepsLog: Bool { !off && hasCubeLook && lookIsLog == true }
 
     /// No look and every adjustment at zero. The look's strength doesn't count without a look (it isn't
     /// shown then, and a look taken away can leave it behind).
@@ -33,6 +41,7 @@ struct ColorGrade: Codable, Hashable {
         var g = self
         if g.look == nil { g.lookIntensity = ColorGrade().lookIntensity }
         g.off = false
+        g.lookIsLog = nil
         return g == ColorGrade()
     }
 
@@ -62,6 +71,7 @@ extension ColorGrade {
         midtonesLevel = try v(.midtonesLevel, 0.0)
         highlightsLevel = try v(.highlightsLevel, 0.0)
         off = try v(.off, false)
+        lookIsLog = try c.decodeIfPresent(Bool.self, forKey: .lookIsLog)
     }
 
     /// A level as the even (grey) offset it adds across its range: ±100 is ±0.2, as far as a wheel's colour goes.
@@ -339,6 +349,8 @@ enum GradeBaker {
     static func cube(for grade: ColorGrade?, log: Bool = false) -> Data? {
         guard var grade else { return nil }
         if log { grade.exposure = 0; grade.temperature = 0 }
+        // Which image the look gets is settled before this cube.
+        grade.lookIsLog = nil
         guard !grade.isNeutral, !grade.off else { return nil }
         if let hit = cache[grade] { return hit }
 

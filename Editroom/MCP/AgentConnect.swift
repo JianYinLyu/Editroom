@@ -3,7 +3,7 @@ import Foundation
 
 /// The AI apps Editroom can connect to with one click.
 enum AgentApp: String, CaseIterable, Identifiable {
-    case claude, chatgpt, claudeCode
+    case claude, chatgpt, claudeCode, antigravity
     var id: String { rawValue }
 
     var title: String {
@@ -11,6 +11,7 @@ enum AgentApp: String, CaseIterable, Identifiable {
         case .claude: "Claude"
         case .chatgpt: "ChatGPT"
         case .claudeCode: "Claude Code"
+        case .antigravity: "Antigravity"
         }
     }
 
@@ -19,6 +20,7 @@ enum AgentApp: String, CaseIterable, Identifiable {
         switch self {
         case .claude, .claudeCode: "Claude"
         case .chatgpt: "Codex"
+        case .antigravity: "Antigravity"
         }
     }
 
@@ -27,6 +29,7 @@ enum AgentApp: String, CaseIterable, Identifiable {
         case .claude: URL(string: "https://claude.ai/download")
         case .chatgpt: URL(string: "https://chatgpt.com/download")
         case .claudeCode: nil
+        case .antigravity: URL(string: "https://antigravity.google/download")
         }
     }
 }
@@ -38,6 +41,7 @@ enum AgentApp: String, CaseIterable, Identifiable {
 /// - ChatGPT: adds an `[mcp_servers.editroom]` section to Codex's settings (~/.codex/config.toml),
 ///   used by Codex in the ChatGPT app.
 /// - Claude Code: runs `claude mcp add` for this user.
+/// - Antigravity: adds `editroom` to its MCP servers (~/.gemini/config/mcp_config.json).
 ///
 /// Every route starts Editroom's own connection program, `Editroom --mcp` (see MCPBridge).
 @MainActor
@@ -62,6 +66,7 @@ final class AgentConnect: ObservableObject {
 
     static let claudeBundleID = "com.anthropic.claudefordesktop"
     static let chatgptBundleIDs = ["com.openai.codex", "com.openai.chat"]
+    static let antigravityBundleID = "com.google.antigravity"
     static let editroomBundleID = Bundle.main.bundleIdentifier ?? "com.wonderassembly.Editroom"
 
     private var watch: Timer?
@@ -90,6 +95,9 @@ final class AgentConnect: ObservableObject {
         case .claudeCode:
             if claudeCodeConnected { return .connected }
             return claudeCLI == nil ? .missing : .ready
+        case .antigravity:
+            if antigravityConnected { return .connected }
+            return Self.appURL(Self.antigravityBundleID) == nil ? .missing : .ready
         }
     }
 
@@ -117,6 +125,7 @@ final class AgentConnect: ObservableObject {
                     if !claudeExtensionInstalled { try connectClaude() }
                 case .chatgpt: try connectCodex()
                 case .claudeCode: try await runClaudeCLI(["mcp", "add", "--scope", "user", "--transport", "http", "editroom", MCPServer.endpoint])
+                case .antigravity: try setAntigravity(on: true)
                 }
                 if app == .claude, openInClaude, !claudeExtensionInstalled {
                     states[app] = .waiting
@@ -140,6 +149,7 @@ final class AgentConnect: ObservableObject {
                     claudeAppOff = true
                 case .chatgpt: try disconnectCodex()
                 case .claudeCode: try await runClaudeCLI(["mcp", "remove", "--scope", "user", "editroom"])
+                case .antigravity: try setAntigravity(on: false)
                 }
                 states[app] = status(of: app)
             } catch {
@@ -226,7 +236,8 @@ final class AgentConnect: ObservableObject {
         guard !Self.followed, !CommandLine.arguments.contains("--selftest") else { return }
         Self.followed = true
         let fm = FileManager.default
-        var launchers = [(supportFolder.appendingPathComponent("editroom-mcp"), "codex")]
+        var launchers = [(supportFolder.appendingPathComponent("editroom-mcp"), "codex"),
+                         (supportFolder.appendingPathComponent("antigravity/editroom-mcp"), "antigravity")]
         let extensions = claudeSupport.appendingPathComponent("Claude Extensions", isDirectory: true)
         for item in (try? fm.contentsOfDirectory(at: extensions, includingPropertiesForKeys: nil)) ?? [] {
             if let data = try? Data(contentsOf: item.appendingPathComponent("manifest.json")),
@@ -241,6 +252,35 @@ final class AgentConnect: ObservableObject {
             guard now != want else { continue }
             try? want.write(to: url, atomically: true, encoding: .utf8)
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+    }
+
+    // MARK: Antigravity (its MCP servers file)
+
+    private var antigravityConfig: URL { home.appendingPathComponent(".gemini/config/mcp_config.json") }
+
+    private func antigravityServers() -> (all: [String: Any], servers: [String: Any]) {
+        let data = (try? Data(contentsOf: antigravityConfig)) ?? Data()
+        let all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        return (all, all["mcpServers"] as? [String: Any] ?? [:])
+    }
+
+    var antigravityConnected: Bool { antigravityServers().servers["editroom"] != nil }
+
+    /// Adds or takes out Editroom's entry; every other server, and anything else in the file, stays as it was.
+    func setAntigravity(on: Bool) throws {
+        var (all, servers) = antigravityServers()
+        if on {
+            let launcher = try writeLauncher(in: supportFolder.appendingPathComponent("antigravity", isDirectory: true), from: "antigravity")
+            servers["editroom"] = ["command": "/bin/sh", "args": [launcher.path]]
+        } else {
+            servers["editroom"] = nil
+        }
+        all["mcpServers"] = servers
+        try FileManager.default.createDirectory(at: antigravityConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let json = try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        do { try json.write(to: antigravityConfig, options: .atomic) } catch {
+            throw ConnectError(message: "Couldn't update Antigravity's settings.")
         }
     }
 
@@ -427,6 +467,13 @@ final class AgentConnect: ObservableObject {
         }
         let h = home.path
         let known = ["\(h)/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+        return known.first(where: { fm.isExecutableFile(atPath: $0) }).map { URL(fileURLWithPath: $0) }
+    }
+
+    /// The Antigravity CLI (`agy`): Google's installer puts it in ~/.local/bin, Homebrew in its own folder.
+    var antigravityCLI: URL? {
+        let fm = FileManager.default
+        let known = ["\(home.path)/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
         return known.first(where: { fm.isExecutableFile(atPath: $0) }).map { URL(fileURLWithPath: $0) }
     }
 

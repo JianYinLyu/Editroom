@@ -547,7 +547,10 @@ final class PlaybackEngine {
     private var lastSyncCheck = 0.0
     private func checkSoundSync() {
         let now = CACurrentMediaTime()
-        guard playerRunning, !isSeeking, scheduledStart == nil, swapAt == nil, now - lastSyncCheck > 0.5 else { return }
+        // With no sound on the timeline there's nothing to keep the picture with, and the silent stream's clock doesn't
+        // start over when the picture loops: "catching up" with it threw the picture past the loop's end every half
+        // second, so the playhead flickered between the end and the start.
+        guard hasAudio, playerRunning, !isSeeking, scheduledStart == nil, swapAt == nil, now - lastSyncCheck > 0.5 else { return }
         lastSyncCheck = now
         let host = CMClockGetTime(CMClockGetHostTimeClock())
         guard let heard = audio.timelineTime(atHost: host), let timebase = player.currentItem?.timebase else { return }

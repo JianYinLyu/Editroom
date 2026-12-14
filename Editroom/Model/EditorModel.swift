@@ -1633,9 +1633,13 @@ final class EditorModel: ObservableObject {
             importCount -= 1
             var imported: [MediaAsset] = []
             var failed: [String] = []
+            var returned = Set<UUID>()
             for path in files {
                 defer { importCount -= 1 }
                 if let existing = project.assets.first(where: { $0.path == path }) {
+                    // Already in the library: if it went missing (or its file was replaced) and the file is
+                    // there now, it's opened again.
+                    returned.insert(existing.id)
                     imported.append(existing)
                     continue
                 }
@@ -1653,6 +1657,10 @@ final class EditorModel: ObservableObject {
                     unreadable.insert(path)
                     failed.append(URL(fileURLWithPath: path).lastPathComponent)
                 }
+            }
+            if !returned.isEmpty {
+                await reopenReturned(returned)
+                imported = imported.map { a in project.asset(a.id) ?? a }
             }
             for f in linked { importingFolders.remove(f.id) }
             let before = project.folders
@@ -2638,6 +2646,8 @@ final class EditorModel: ObservableObject {
                     if c.isTransformable, s.isTransformable {
                         c.transform = s.transform
                         c.mask = s.mask
+                        c.grain = s.grain
+                        c.blend = s.blend
                     }
                     let footage = c.kind == .video || c.kind == .image
                     if footage, s.kind == .video || s.kind == .image {
@@ -2658,14 +2668,14 @@ final class EditorModel: ObservableObject {
             selection.contains(c.id) && (c.transform.map { !$0.isIdentity } ?? false || c.fadeIn > 0 || c.fadeOut > 0
                 || c.gainDB != 0 || c.grade.map { !$0.isNeutral } ?? false || c.hueSaturation.map { !$0.isNeutral } ?? false
                 || c.levels.map { !$0.isNeutral } ?? false || c.mask.map { $0 != ClipMask() } ?? false
-                || c.greenScreen.map { $0 != ChromaKey() } ?? false || c.voiceIsolation.map { $0 != VoiceIsolation(on: $0.on) } ?? false
+                || c.greenScreen.map { $0 != ChromaKey() } ?? false || c.grain.map { $0 != FilmGrain() } ?? false || c.blend.map { $0 != ClipBlend() } ?? false || c.voiceIsolation.map { $0 != VoiceIsolation(on: $0.on) } ?? false
                 || c.eq.map { $0 != Equalizer() } ?? false)
         }
     }
     var canRemoveEffects: Bool {
         project.clips.contains { c in
             selection.contains(c.id) && (c.grade != nil || c.hueSaturation != nil || c.levels != nil || c.mask != nil
-                || c.greenScreen != nil || c.dropShadow != nil || c.voiceIsolation != nil || c.eq != nil)
+                || c.greenScreen != nil || c.grain != nil || c.blend != nil || c.dropShadow != nil || c.voiceIsolation != nil || c.eq != nil)
         }
     }
 
@@ -2683,6 +2693,8 @@ final class EditorModel: ObservableObject {
                 if c.levels != nil { c.levels = LevelsAdjust() }
                 if c.mask != nil { c.mask = ClipMask() }
                 if c.greenScreen != nil { c.greenScreen = ChromaKey() }
+                if c.grain != nil { c.grain = FilmGrain() }
+                if c.blend != nil { c.blend = ClipBlend() }
                 if c.voiceIsolation != nil { c.voiceIsolation = VoiceIsolation() }
                 if c.eq != nil { c.eq = Equalizer() }
                 p.clips[i] = c
@@ -2699,6 +2711,8 @@ final class EditorModel: ObservableObject {
                 p.clips[i].levels = nil
                 p.clips[i].mask = nil
                 p.clips[i].greenScreen = nil
+                p.clips[i].grain = nil
+                p.clips[i].blend = nil
                 p.clips[i].dropShadow = nil
                 p.clips[i].voiceIsolation = nil
                 p.clips[i].eq = nil
@@ -2726,7 +2740,7 @@ final class EditorModel: ObservableObject {
 
     // MARK: Copy and paste grade
 
-    /// A clip's grade: its Color, Hue/Saturation and Levels together (what "Graded" on the timeline means).
+    /// A clip's grade: its Grade, Hue/Saturation and Levels together (what the colour wheel on a timeline clip means).
     struct GradeCopy: Equatable {
         var color: ColorGrade?
         var hueSaturation: HueSaturation?
@@ -3297,6 +3311,12 @@ final class EditorModel: ObservableObject {
     /// re-exported from another app). Run when Editroom comes back to the front. A file still being
     /// written (its size or date still moving) is waited on, and looked at again a little later.
     func reloadChangedMedia() {
+        // Missing files put back while Editroom was in the background come back too.
+        if project.assets.contains(where: { a in
+            media.looksOffline(a) && MediaStore.FileStamp(a.path).map { reopenTried[a.id] != $0 } == true
+        }) {
+            Task { await reopenReturned() }
+        }
         guard !checkingDisk, !media.changedOnDisk(project.assets).isEmpty else { return }
         checkingDisk = true
         Task {
@@ -3311,6 +3331,30 @@ final class EditorModel: ObservableObject {
                 if settled.count == changed.count { return }
             }
         }
+    }
+
+    /// Missing items' files as they were when last tried, so an unreadable one isn't tried over and over.
+    private var reopenTried: [UUID: MediaStore.FileStamp] = [:]
+
+    /// Items whose files are back at the same place (put back after being deleted or moved away): opened
+    /// again, and their clips show them. With ids (imported again), those that are missing or whose file
+    /// isn't the one that was opened (deleted and put back while open); with nil, every missing one.
+    func reopenReturned(_ ids: Set<UUID>? = nil) async {
+        let back = Set(project.assets.filter { a in
+            guard (ids?.contains(a.id) ?? true), let stamp = MediaStore.FileStamp(a.path) else { return false }
+            guard media.isOffline(a) || (ids != nil && !media.changedOnDisk([a]).isEmpty) else { return false }
+            // Looked for on its own (coming back to Editroom): a file that couldn't be opened isn't tried
+            // again until it changes.
+            if ids == nil, reopenTried[a.id] == stamp { return false }
+            reopenTried[a.id] = stamp
+            return true
+        }.map(\.id))
+        guard !back.isEmpty else { return }
+        await reloadMedia(back)
+        for i in project.assets.indices where back.contains(project.assets[i].id) && !media.isOffline(project.assets[i]) {
+            project.assets[i].bookmark = Bookmark.make(project.assets[i].path)
+        }
+        setNeedsRebuild()
     }
 
     /// Opens library items' files again as they are on disk now (Reload from Disk). Clips keep their

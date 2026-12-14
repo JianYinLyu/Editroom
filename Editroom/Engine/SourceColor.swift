@@ -374,7 +374,9 @@ final class ColorFrameGrabber: FrameGrabber, @unchecked Sendable {
             .concatenating(CGAffineTransform(scaleX: s, y: s)))
         image = color.toRec709(image)
         let rect = CGRect(x: 0, y: 0, width: (e.width * s).rounded(), height: (e.height * s).rounded())
-        let cg = TimelineCompositor.context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: Self.videoSpace)
+        // A Log frame kept as Log is labelled as plain Rec.709 values, as the timeline treats them.
+        let cg = TimelineCompositor.context.createCGImage(image, from: rect, format: .RGBA8,
+                                                          colorSpace: color.isStandard ? CGColorSpace(name: CGColorSpace.itur_709)! : Self.videoSpace)
         return (cg, CMSampleBufferGetPresentationTimeStamp(sample))
     }
 }

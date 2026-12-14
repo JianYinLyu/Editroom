@@ -188,7 +188,8 @@ enum MagicEdit {
         case .look(let id, let name):
             // Grades change at the end of a drag: each new value re-grades the clip's thumbnails.
             guard p >= 1 else { return }
-            each([id]) { var g = $0.grade ?? ColorGrade(); g.look = name; $0.grade = g }
+            // As in the Inspector: a .cube is taken to be made for Log footage.
+            each([id]) { var g = $0.grade ?? ColorGrade(); g.look = name; g.lookIsLog = g.hasCubeLook ? true : nil; $0.grade = g }
         case .grade(let id, let key, let to):
             guard p >= 1 else { return }
             each([id]) { var g = $0.grade ?? ColorGrade(); key.set(&g, to); $0.grade = g }

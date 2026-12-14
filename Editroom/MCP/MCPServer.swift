@@ -6,6 +6,10 @@ import Network
 /// A small HTTP server on this Mac only (127.0.0.1), speaking MCP's Streamable HTTP transport with
 /// plain JSON replies. Claude Code connects to it directly; Claude Desktop and Codex start
 /// `Editroom --mcp`, which passes their messages through (see MCPBridge).
+///
+/// The network side runs off the main thread, so an agent always gets an answer: if the window is too
+/// busy to take a request in time, the hello is answered without it and a tool call is turned away as busy
+/// (nothing done), rather than the agent waiting in silence until it gives up.
 @MainActor
 final class MCPServer: ObservableObject {
     static let shared = MCPServer()
@@ -23,10 +27,23 @@ final class MCPServer: ObservableObject {
     @Published private(set) var clients: [String: Client] = [:]
     @Published var enabled = UserDefaults.standard.object(forKey: "agentsEnabled") as? Bool ?? true {
         didSet {
+            Self.enabledNow.value = enabled
             UserDefaults.standard.set(enabled, forKey: "agentsEnabled")
             enabled ? start() : stop()
         }
     }
+
+    /// Where connections are read and answered: never the main thread.
+    nonisolated static let queue = DispatchQueue(label: "Editroom.MCPServer")
+    /// `enabled`, for the network side.
+    nonisolated static let enabledNow = MCPLocked(UserDefaults.standard.object(forKey: "agentsEnabled") as? Bool ?? true)
+    /// The handshake's instructions and tool list, for answering a hello while the window is busy.
+    nonisolated static let handshakeParts = MCPLocked<(instructions: String, tools: [[String: Any]])?>(nil)
+    /// How long the window has to take a request before it's answered without it: the hello and other
+    /// questions quickly; a tool call is given longer, since a moment's busy is normal.
+    nonisolated static let handshakeWait: Double = 3
+    nonisolated static let toolWait: Double = 15
+    nonisolated static let claudeOffMessage = "Editroom is disconnected from Claude. To use it again, connect Claude in Editroom > Settings > Magic."
 
     private var listener: NWListener?
     private(set) weak var model: EditorModel?
@@ -41,7 +58,10 @@ final class MCPServer: ObservableObject {
         if enabled { start() }
     }
 
-    func start() { listen(on: Self.port) }
+    func start() {
+        Self.handshakeParts.value = (MCPTools.instructions, MCPTools.definitions)
+        listen(on: Self.port)
+    }
 
     private func listen(on number: UInt16) {
         guard listener == nil, let port = number == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: number) else { return }
@@ -51,9 +71,7 @@ final class MCPServer: ObservableObject {
         params.allowLocalEndpointReuse = true
         do {
             let l = try NWListener(using: params, on: port)
-            l.newConnectionHandler = { conn in
-                Task { @MainActor in MCPServer.shared.accept(conn) }
-            }
+            l.newConnectionHandler = { conn in MCPServer.accept(conn) }
             l.stateUpdateHandler = { state in
                 Task { @MainActor in
                     switch state {
@@ -80,7 +98,7 @@ final class MCPServer: ObservableObject {
                     }
                 }
             }
-            l.start(queue: .main)
+            l.start(queue: Self.queue)
             listener = l
         } catch {
             problem = error.localizedDescription
@@ -94,88 +112,138 @@ final class MCPServer: ObservableObject {
         running = false
     }
 
-    // MARK: HTTP
+    // MARK: HTTP (on `queue`)
 
-    private func accept(_ conn: NWConnection) {
-        conn.start(queue: .main)
+    nonisolated private static func accept(_ conn: NWConnection) {
+        conn.start(queue: queue)
         receive(conn, buffer: Data())
     }
 
-    private func receive(_ conn: NWConnection, buffer: Data) {
+    nonisolated private static func receive(_ conn: NWConnection, buffer: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, complete, error in
-            Task { @MainActor in
-                var buf = buffer
-                if let data { buf.append(data) }
-                if let request = HTTPRequest(buf) {
-                    await self.respond(conn, request)
-                } else if complete || error != nil || buf.count > 32 << 20 {
-                    conn.cancel()
-                } else {
-                    self.receive(conn, buffer: buf)
-                }
+            var buf = buffer
+            if let data { buf.append(data) }
+            if let request = HTTPRequest(buf) {
+                route(conn, request)
+            } else if complete || error != nil || buf.count > 32 << 20 {
+                conn.cancel()
+            } else {
+                receive(conn, buffer: buf)
             }
         }
     }
 
-    private func respond(_ conn: NWConnection, _ req: HTTPRequest) async {
-        func send(_ status: String, _ body: Data = Data(), headers: [String: String] = [:]) {
-            var head = "HTTP/1.1 \(status)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
-            for (k, v) in headers { head += "\(k): \(v)\r\n" }
-            head += "\r\n"
-            conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
-        }
+    nonisolated static func send(_ conn: NWConnection, _ status: String, _ body: Data = Data(), headers: [String: String] = [:]) {
+        var head = "HTTP/1.1 \(status)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
+        for (k, v) in headers { head += "\(k): \(v)\r\n" }
+        head += "\r\n"
+        conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    nonisolated static func sendJSON(_ conn: NWConnection, _ reply: [String: Any], session: String?) {
+        let body = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
+        var headers = ["Content-Type": "application/json"]
+        if let session { headers["Mcp-Session-Id"] = session }
+        send(conn, "200 OK", body, headers: headers)
+    }
+
+    /// Checks what can be checked here, then hands the request to the window, answering it here instead
+    /// if the window doesn't take it in time.
+    nonisolated private static func route(_ conn: NWConnection, _ req: HTTPRequest) {
         // Only local callers by name, and no web pages: a page in a browser can't reach in.
         let host = req.headers["host"] ?? ""
         let hostName = host.split(separator: ":").first.map(String.init) ?? ""
-        guard ["127.0.0.1", "localhost", "[::1]"].contains(hostName) else { return send("403 Forbidden") }
+        guard ["127.0.0.1", "localhost", "[::1]"].contains(hostName) else { return send(conn, "403 Forbidden") }
         if let origin = req.headers["origin"], !origin.isEmpty {
-            guard let u = URL(string: origin), ["127.0.0.1", "localhost"].contains(u.host ?? "") else { return send("403 Forbidden") }
+            guard let u = URL(string: origin), ["127.0.0.1", "localhost"].contains(u.host ?? "") else { return send(conn, "403 Forbidden") }
         }
-        guard req.path.hasPrefix("/mcp") else { return send("404 Not Found") }
+        guard req.path.hasPrefix("/mcp") else { return send(conn, "404 Not Found") }
         // A Magic run's agent works on a hidden draft, named in its address.
         let draftToken = URLComponents(string: req.path)?.queryItems?.first { $0.name == "draft" }?.value
-        // With AI Agents off, the connection is only open for this copy's own Magic runs.
-        guard enabled || draftToken.map({ MCPDraft.find($0) != nil }) == true else {
-            return send("403 Forbidden")
-        }
+        // With AI Agents off, the connection is only open for this copy's own Magic runs (checked again in the window).
+        guard enabledNow.value || draftToken != nil else { return send(conn, "403 Forbidden") }
         switch req.method {
         case "POST": break
         case "DELETE":
-            if let s = req.headers["mcp-session-id"] { clients[s] = nil }
-            return send("200 OK")
+            if let s = req.headers["mcp-session-id"] { Task { @MainActor in MCPServer.shared.clients[s] = nil } }
+            return send(conn, "200 OK")
         default:
-            return send("405 Method Not Allowed", headers: ["Allow": "POST, DELETE"])
+            return send(conn, "405 Method Not Allowed", headers: ["Allow": "POST, DELETE"])
         }
         guard let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any] else {
-            let err = Self.error(nil, -32700, "Parse error")
-            return send("400 Bad Request", (try? JSONSerialization.data(withJSONObject: err)) ?? Data(), headers: ["Content-Type": "application/json"])
+            let err = error(nil, -32700, "Parse error")
+            return send(conn, "400 Bad Request", (try? JSONSerialization.data(withJSONObject: err)) ?? Data(), headers: ["Content-Type": "application/json"])
+        }
+        let method = json["method"] as? String ?? ""
+        let session = method == "initialize" ? UUID().uuidString : req.headers["mcp-session-id"]
+        let turn = MCPTurn()
+        Task { @MainActor in
+            let answer = turn.take()
+            await MCPServer.shared.respond(conn, req, json: json, session: session, draft: draftToken, answer: answer)
+        }
+        queue.asyncAfter(deadline: .now() + (method == "tools/call" ? toolWait : handshakeWait)) {
+            guard turn.giveUp() else { return }
+            answerBusy(conn, req, json: json, session: session)
+        }
+    }
+
+    /// The window didn't take a request in time: the hello and other questions are answered as it would,
+    /// and a tool call is turned away (it won't run later), so the agent can wait and try again.
+    nonisolated private static func answerBusy(_ conn: NWConnection, _ req: HTTPRequest, json: [String: Any], session: String?) {
+        let method = json["method"] as? String ?? ""
+        if req.headers["x-editroom-from"] == "claude-app", UserDefaults.standard.bool(forKey: "claudeAppDisconnected") {
+            guard let id = json["id"] else { return send(conn, "202 Accepted") }
+            return sendJSON(conn, error(id, -32001, claudeOffMessage), session: nil)
+        }
+        guard let id = json["id"] else { return send(conn, "202 Accepted") }
+        NSLog("Editroom MCP: the window didn't take \(method) in time; answered without it")
+        let reply: [String: Any]
+        if method == "tools/call" {
+            let name = (json["params"] as? [String: Any])?["name"] as? String ?? "the tool"
+            let text = "Editroom is busy: its window hasn't responded for \(Int(toolWait)) seconds, so \(name) wasn't run and nothing changed. "
+                + "Wait a little and try again. If it stays busy, ask the person to check Editroom."
+            reply = ["jsonrpc": "2.0", "id": id, "result": ["content": [["type": "text", "text": text]], "isError": true]]
+        } else if let parts = handshakeParts.value,
+                  let r = MCPHandler.reply(to: json, instructions: parts.instructions, tools: parts.tools) {
+            reply = r
+        } else {
+            reply = error(id, -32000, "Editroom is busy: its window isn't responding. Try again in a moment.")
+        }
+        sendJSON(conn, reply, session: session)
+    }
+
+    /// In the window: the checks that need it, keeping track of agents, and running the request. With
+    /// `answer` false the request was already answered as busy, so it's only noted, not run.
+    private func respond(_ conn: NWConnection, _ req: HTTPRequest, json: [String: Any], session: String?, draft draftToken: String?, answer: Bool) async {
+        func send(_ status: String, _ body: Data = Data(), headers: [String: String] = [:]) {
+            if answer { Self.send(conn, status, body, headers: headers) }
+        }
+        guard enabled || draftToken.map({ MCPDraft.find($0) != nil }) == true else {
+            return send("403 Forbidden")
         }
         // The Claude app, disconnected in Editroom's Settings: say so instead of working.
         if req.headers["x-editroom-from"] == "claude-app", AgentConnect.shared.claudeAppOff {
             guard json["id"] != nil else { return send("202 Accepted") }
-            let err = Self.error(json["id"], -32001, "Editroom is disconnected from Claude. To use it again, connect Claude in Editroom > Settings > Magic.")
+            let err = Self.error(json["id"], -32001, Self.claudeOffMessage)
             return send("200 OK", (try? JSONSerialization.data(withJSONObject: err)) ?? Data(), headers: ["Content-Type": "application/json"])
         }
-        var session = req.headers["mcp-session-id"]
         let method = json["method"] as? String ?? ""
-        if method == "initialize" {
-            session = UUID().uuidString
+        if method == "initialize", let session {
             let info = (json["params"] as? [String: Any])?["clientInfo"] as? [String: Any]
             // Magic's own agent isn't listed as a connected app.
             if draftToken == nil {
-                clients[session!] = Client(id: session!, name: Self.displayName(info?["name"] as? String ?? "Agent"), lastSeen: Date())
+                clients[session] = Client(id: session, name: req.headers["x-editroom-from"] == "antigravity" ? "Antigravity"
+                                                     : Self.displayName(info?["name"] as? String ?? "Agent"), lastSeen: Date())
             }
         } else if draftToken == nil, let s = session {
             if clients[s] == nil { clients[s] = Client(id: s, name: "Agent", lastSeen: Date()) }
             clients[s]?.lastSeen = Date()
         }
         // Notifications get no reply.
+        guard answer else { return }
         guard json["id"] != nil else { return send("202 Accepted") }
         let reply = await MCPHandler.handle(json, client: session.flatMap { clients[$0] }, draft: draftToken)
-        let body = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
-        var headers = ["Content-Type": "application/json"]
-        if let session { headers["Mcp-Session-Id"] = session }
-        send("200 OK", body, headers: headers)
+        Self.sendJSON(conn, reply, session: session)
     }
 
     /// What to call an agent on its cursor.
@@ -188,8 +256,33 @@ final class MCPServer: ObservableObject {
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 
-    static func error(_ id: Any?, _ code: Int, _ message: String) -> [String: Any] {
+    nonisolated static func error(_ id: Any?, _ code: Int, _ message: String) -> [String: Any] {
         ["jsonrpc": "2.0", "id": id ?? NSNull(), "error": ["code": code, "message": message]]
+    }
+}
+
+/// A value shared between the window and the server's own thread.
+final class MCPLocked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+/// One request: taken by the window, or given up on and answered as busy, never both.
+final class MCPTurn: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state = 0 // 0 waiting, 1 taken, 2 given up
+    func take() -> Bool { claim(1) }
+    func giveUp() -> Bool { claim(2) }
+    private func claim(_ to: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard state == 0 else { return false }
+        state = to
+        return true
     }
 }
 
@@ -225,11 +318,16 @@ struct HTTPRequest {
 /// JSON-RPC methods: the MCP handshake, listing tools and calling them.
 @MainActor
 enum MCPHandler {
-    static let versions = ["2025-06-18", "2025-03-26", "2024-11-05"]
+    nonisolated static let versions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
     /// The handshake, ping and the tool list: needing nothing from the editor, so the bridge answers them
     /// the same way while Editroom is closed (and doesn't open it just for an agent saying hello).
     static func handshake(_ req: [String: Any]) -> [String: Any]? {
+        reply(to: req, instructions: MCPTools.instructions, tools: MCPTools.definitions)
+    }
+
+    /// The handshake's answers, from what it says about Editroom (also used off the main thread).
+    nonisolated static func reply(to req: [String: Any], instructions: String, tools: [[String: Any]]) -> [String: Any]? {
         let id = req["id"]
         let params = req["params"] as? [String: Any] ?? [:]
         func ok(_ result: [String: Any]) -> [String: Any] { ["jsonrpc": "2.0", "id": id ?? NSNull(), "result": result] }
@@ -240,12 +338,12 @@ enum MCPHandler {
                 "protocolVersion": versions.contains(asked) ? asked : versions[0],
                 "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": "editroom", "title": "Editroom", "version": "1.0"],
-                "instructions": MCPTools.instructions,
+                "instructions": instructions,
             ])
         case "ping":
             return ok([:])
         case "tools/list":
-            return ok(["tools": MCPTools.definitions])
+            return ok(["tools": tools])
         // Asked by some agents as they start (Codex): Editroom has neither, and saying so mustn't open it.
         case "resources/list":
             return ok(["resources": [Any]()])
@@ -297,7 +395,7 @@ enum MCPHandler {
                 ? MagicState.shared.begin(activity: describe(name, args, in: model.project)) : nil
             defer {
                 if let activity { MagicState.shared.finish(activity: activity) }
-                let edits: Set<String> = ["add_clip", "add_title", "move_clip", "trim_clip", "split_clip", "delete_clips", "set_speed", "set_speed_ramp", "set_captions",
+                let edits: Set<String> = ["add_clip", "add_title", "move_clip", "trim_clip", "split_clip", "delete_clips", "remove_range", "set_speed", "set_speed_ramp", "set_captions",
                                           "set_grade", "set_audio", "set_transition", "set_sequence", "add_track", "history", "download_media",
                                           "set_marker", "delete_markers", "set_in_out", "set_transform", "set_title_style", "freeze_frame",
                                           "reverse_clip", "detach_audio", "duplicate_clip", "set_track", "add_solid", "set_solid_color"]
@@ -355,6 +453,7 @@ enum MCPHandler {
         case "trim_clip": return on("trimming", clip())
         case "split_clip": return on("splitting", clip())
         case "delete_clips": return "removing clips"
+        case "remove_range": return "taking out a stretch"
         case "duplicate_clip": return on("duplicating", clip())
         case "set_speed", "set_speed_ramp": return on("changing the speed of", clip())
         case "reverse_clip": return on("reversing", clip())

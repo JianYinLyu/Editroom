@@ -204,6 +204,9 @@ struct Clip: Identifiable, Codable, Hashable {
     var dropShadow: TextShadow?
     var hueSaturation: HueSaturation?
     var levels: LevelsAdjust?
+    var grain: FilmGrain?
+    /// How the picture combines with what's under it (Blend in the Inspector); nil is Normal at full opacity.
+    var blend: ClipBlend?
     /// Voice Isolation, on a sound clip.
     var voiceIsolation: VoiceIsolation?
     /// An equalizer, on a sound clip.
@@ -410,6 +413,96 @@ struct VoiceIsolation: Codable, Hashable {
 
 /// Green screen (or blue): that colour taken out of the picture. `threshold` (0-100) is how much of it goes,
 /// `feather` (0-100) how softly the edge goes from kept to taken out.
+/// How a clip's picture combines with the tracks under it, as a layer's blend mode and opacity in Photoshop.
+struct ClipBlend: Codable, Hashable {
+    var on = true
+    /// Screen to start with: the usual one for light leaks, flares and dust shot on black.
+    var mode: BlendMode = .screen
+    /// 0...100.
+    var opacity = 100.0
+    /// Changes nothing: Normal at full opacity.
+    var isNeutral: Bool { mode == .normal && opacity >= 100 }
+}
+
+/// Photoshop's (and Premiere's) blend modes, worked out on the picture's gamma-encoded values as theirs are.
+enum BlendMode: String, Codable, CaseIterable {
+    case normal, darken, multiply, colorBurn, linearBurn, lighten, screen, colorDodge, add
+    case overlay, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity
+
+    var label: String {
+        switch self {
+        case .normal: "Normal"
+        case .darken: "Darken"
+        case .multiply: "Multiply"
+        case .colorBurn: "Color Burn"
+        case .linearBurn: "Linear Burn"
+        case .lighten: "Lighten"
+        case .screen: "Screen"
+        case .colorDodge: "Color Dodge"
+        case .add: "Add"
+        case .overlay: "Overlay"
+        case .softLight: "Soft Light"
+        case .hardLight: "Hard Light"
+        case .difference: "Difference"
+        case .exclusion: "Exclusion"
+        case .hue: "Hue"
+        case .saturation: "Saturation"
+        case .color: "Color"
+        case .luminosity: "Luminosity"
+        }
+    }
+
+    /// Core Image's filter for it (checked against Photoshop's results); nil for Normal.
+    var filter: String? {
+        switch self {
+        case .normal: nil
+        case .darken: "CIDarkenBlendMode"
+        case .multiply: "CIMultiplyBlendMode"
+        case .colorBurn: "CIColorBurnBlendMode"
+        case .linearBurn: "CILinearBurnBlendMode"
+        case .lighten: "CILightenBlendMode"
+        case .screen: "CIScreenBlendMode"
+        case .colorDodge: "CIColorDodgeBlendMode"
+        case .add: "CILinearDodgeBlendMode"
+        case .overlay: "CIOverlayBlendMode"
+        case .softLight: "CISoftLightBlendMode"
+        case .hardLight: "CIHardLightBlendMode"
+        case .difference: "CIDifferenceBlendMode"
+        case .exclusion: "CIExclusionBlendMode"
+        case .hue: "CIHueBlendMode"
+        case .saturation: "CISaturationBlendMode"
+        case .color: "CIColorBlendMode"
+        case .luminosity: "CILuminosityBlendMode"
+        }
+    }
+
+    /// The menu's groups, as Photoshop's: darkening, lightening, contrast, comparing, colour.
+    static let groups: [[BlendMode]] = [[.normal], [.darken, .multiply, .colorBurn, .linearBurn], [.lighten, .screen, .colorDodge, .add],
+                                         [.overlay, .softLight, .hardLight], [.difference, .exclusion], [.hue, .saturation, .color, .luminosity]]
+
+    /// For agents: color_burn, soft_light…
+    var key: String { rawValue.replacingOccurrences(of: "([A-Z])", with: "_$1", options: .regularExpression).lowercased() }
+    init?(key: String) {
+        guard let m = Self.allCases.first(where: { $0.key == key.lowercased().replacingOccurrences(of: " ", with: "_") }) else { return nil }
+        self = m
+    }
+}
+
+/// Film grain: soft clumps of mixed sizes, with a little colour (as colour film's dye clouds), strongest in the
+/// midtones but never gone from the shadows or highlights, a new pattern every frame.
+struct FilmGrain: Codable, Hashable {
+    var on = true
+    /// How strong, 0...100: 45 is fine cinematic grain.
+    var amount = 45.0
+    /// How big the grains are, 0...100.
+    var size = 30.0
+    /// How uneven: 0 is even, as fine film grain is; up mixes in bigger clumps.
+    var roughness = 10.0
+    /// How much colour is in it, 0...100: 0 is black-and-white film's grain. Optional so earlier saves read as 10.
+    var chroma: Double?
+    var colour: Double { chroma ?? 10 }
+}
+
 struct ChromaKey: Codable, Hashable {
     var on = true
     var blue = false
