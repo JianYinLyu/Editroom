@@ -24,6 +24,7 @@ struct Track: Identifiable, Codable, Hashable {
     /// Audio only: this track is turned down while the named track has sound, such as music under a voice.
     var duckUnder: UUID?
     var duckDB: Double = -12
+    var processing: MasteringSettings?
     /// What the person calls this track, shown in its header next to V1/A1; nil (or empty) is unnamed.
     var name: String?
 
@@ -44,6 +45,7 @@ struct Track: Identifiable, Codable, Hashable {
         gainDB = try c.decodeIfPresent(Double.self, forKey: .gainDB) ?? 0
         solo = try c.decodeIfPresent(Bool.self, forKey: .solo) ?? false
         locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
+        processing = try c.decodeIfPresent(MasteringSettings.self, forKey: .processing)
         duckUnder = try c.decodeIfPresent(UUID.self, forKey: .duckUnder)
         duckDB = try c.decodeIfPresent(Double.self, forKey: .duckDB) ?? -12
         name = try c.decodeIfPresent(String.self, forKey: .name)
@@ -603,6 +605,9 @@ enum TrackToken {
 // MARK: - Project
 
 struct Project: Codable, Equatable {
+    var mastering: MasterBus?
+    var autoTone: AutoToneSnapshot?
+    var usesMastering: Bool { mastering != nil || audioTracks.contains { $0.processing != nil } }
     var isHDR: Bool { hdr == true }
 
     var width = 1920

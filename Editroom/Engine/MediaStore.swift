@@ -89,6 +89,7 @@ struct ThumbKey: Hashable {
 
 @MainActor
 final class MediaStore: ObservableObject {
+    let masterCache = MasterCache()
     private(set) var runtimes: [UUID: MediaRuntime] = [:]
     @Published private(set) var posters: [UUID: NSImage] = [:]
     private(set) var waveforms: [UUID: Waveform] = [:]

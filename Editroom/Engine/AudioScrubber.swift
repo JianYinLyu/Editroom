@@ -84,9 +84,14 @@ final class AudioScrubber: @unchecked Sendable {
         // Scrubbing plays without the equalizers, so a change to one doesn't render the mix again.
         for var c in project.clips where c.kind == .audio { c.eq = nil; h.combine(c) }
         for a in project.assets where a.kind != .image { h.combine(a.id); h.combine(media.runtimes[a.id] != nil); h.combine(media.runtimes[a.id]?.reversedAudio != nil) }
-        let print = h.finalize()
+        let print = project.usesMastering ? PlaybackEngine.masterKey(project, media: media) : h.finalize()
         guard print != fingerprint else { return }
         fingerprint = print
+        renderTask?.cancel()
+        if project.usesMastering {
+            os_unfair_lock_lock(&lock); samples = []; remaining = 0; os_unfair_lock_unlock(&lock)
+            ready = false
+        }
         guard project.duration > 0, project.duration < Self.maxSeconds,
               let built = CompositionBuilder.build(project: project, media: media, renderSize: CGSize(width: 16, height: 16),
                                                    includeVideo: false, includeAudio: true), built.hasAudio else {
@@ -94,18 +99,34 @@ final class AudioScrubber: @unchecked Sendable {
             ready = false
             return
         }
-        renderTask?.cancel()
+        if project.usesMastering {
+            let plan = MasterPlan(project, prioritizeTarget: true)
+            renderTask = Task { [weak self] in
+                guard let file = try? await media.masterCache.prepare(built, key: print, plan: plan) else { return }
+                let pcm = await Task.detached(priority: .utility) {
+                    withExtendedLifetime(file) { Self.renderAll(AVURLAsset(url: file.url), mix: nil) }
+                }.value
+                guard let self, !Task.isCancelled, self.fingerprint == print, let pcm else { return }
+                self.install(pcm)
+            }
+            return
+        }
         let comp = built.composition, mix = built.audioMix, boost = built.audioBoost
         renderTask = Task.detached(priority: .utility) { [weak self] in
             guard let rendered = Self.renderAll(comp, mix: mix, boost: boost), !Task.isCancelled else { return }
             await MainActor.run {
-                guard let self else { return }
-                os_unfair_lock_lock(&self.lock)
-                self.samples = rendered
-                os_unfair_lock_unlock(&self.lock)
-                self.ready = true
+                guard let self, self.fingerprint == print else { return }
+                self.install(rendered)
             }
         }
+    }
+
+    @MainActor
+    private func install(_ rendered: [Int16]) {
+        os_unfair_lock_lock(&lock)
+        samples = rendered
+        os_unfair_lock_unlock(&lock)
+        ready = true
     }
 
     /// Plays from a time on the timeline. Each call restarts the short burst from the new place.

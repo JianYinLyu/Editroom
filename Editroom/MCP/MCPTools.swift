@@ -1028,7 +1028,8 @@ extension MCPTools {
                   "height": ["type": "integer", "description": "Output height in pixels (for vertical, square and portrait: the short side), e.g. 720, 1080, 2160. Default: the sequence's."],
                   "codec": ["type": "string", "enum": ["h264", "hevc"]], "quality": ["type": "string", "enum": ["high", "web"]],
                   "include_audio": ["type": "boolean", "description": "Default true."],
-                  "loudness": num("Target loudness in LUFS: -14 for YouTube and social, -16 for podcasts, -23 for broadcast. Peaks are limited to −1 dBTP, as Premiere does; the result says the loudness reached. Leave out to keep the levels."),
+                  "wav_bits": ["type": "integer", "enum": [16, 24, 32], "description": "WAV only. 16 or 24 bit PCM, or 32 bit float."],
+                  "loudness": num("Target loudness in LUFS: -14 for YouTube and social, -16 for podcasts, -23 for broadcast. Peaks are limited to −1 dBTP, as Premiere does; the result says the loudness reached. Leave out to inherit the project target, if any."),
                   "range_only": ["type": "boolean", "description": "Just the in/out range (see set_in_out)."],
                   "reframe_x": num("For a crop: which part to keep, 0 (left) to 1 (right). Default 0.5."),
                   "reframe_y": num("For a crop: 0 (top) to 1 (bottom). Default 0.5."),
@@ -1154,6 +1155,10 @@ extension MCPTools {
             if (args["codec"] as? String) == "hevc" { s.codec = .hevc }
             if (args["quality"] as? String) == "web" { s.quality = .web }
             if let a = args["include_audio"] as? Bool { s.includeAudio = a }
+            if let bits = args["wav_bits"] as? Int {
+                guard s.format == .wav, let depth = WAVDepth(rawValue: bits) else { throw MCPToolError("wav_bits requires audio and 16, 24 or 32.") }
+                s.wavDepth = depth
+            }
             if let l = double(args["loudness"]) {
                 guard (-40...(-5)).contains(l) else { throw MCPToolError("loudness is a LUFS target, -40…-5 (like -14).") }
                 s.loudness = l

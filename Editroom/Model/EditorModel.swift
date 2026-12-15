@@ -184,6 +184,9 @@ final class EditorModel: ObservableObject {
     let media = MediaStore()
     let meters = MeterState()
     let sourcePreview = SourcePreviewState()
+    @Published var audioStudio = false {
+        didSet { engine.audio.setStudio(audioStudio) }
+    }
     let engine = PlaybackEngine()
     let exports = ExportQueue()
 
@@ -1130,7 +1133,8 @@ final class EditorModel: ObservableObject {
         rebuildPending = false
         if isBackground { rebuildOnWake = true; return }
         lastRebuild = CACurrentMediaTime()
-        engine.rebuild(project: project, media: media, at: playhead, refresh: refreshPlayer)
+        engine.onMasterError = { [weak self] message in self?.pause(); self?.importError = message }
+        engine.rebuild(project: project, media: media, at: playhead, refresh: refreshPlayer, studio: audioStudio)
         // Defer full-timeline AudioScrubber re-rendering while actively playing so mute/solo/live edits
         // don't spin up a background full-length audio decode competing with playback.
         if audioScrub, !isPlaying { scrubber.prepare(project: project, media: media) }
@@ -1322,6 +1326,7 @@ final class EditorModel: ObservableObject {
         guard project.duration > 0 else { return }
         rebuildNow()
         guard !engine.isEmpty else { return }
+        guard engine.masterError == nil else { importError = engine.masterError; return }
         let span = loopSpan
         if playhead >= project.duration - 1 / project.fps || (loop && project.playRange != nil && (playhead < span.start || playhead >= span.end - 1 / project.fps)) {
             playhead = span.start

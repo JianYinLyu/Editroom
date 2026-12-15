@@ -174,6 +174,15 @@ struct ExportSheet: View {
                     }
                 }
             }
+            if settings.format == .wav {
+                row("WAV") {
+                    SheetMenu(label: settings.wavDepth.label, height: h) {
+                        ForEach(WAVDepth.allCases, id: \.rawValue) { depth in
+                            Button(depth.label) { settings.wavDepth = depth }
+                        }
+                    }
+                }
+            }
             // Whether there's sound, and how loud: one menu ("No audio" only for video; a WAV is its sound).
             if !isXML {
                 row("Audio") {
@@ -186,8 +195,23 @@ struct ExportSheet: View {
                             Button(item.0.localized) {
                                 settings.includeAudio = true
                                 settings.loudness = item.1
+                                settings.prioritizeTarget = false
+                                model.mutate { project in
+                                    var bus = project.mastering ?? MasterBus()
+                                    bus.target = item.1
+                                    project.mastering = bus == MasterBus() ? nil : bus
+                                }
+                                player.load(model, project: settings.output(model.project))
                             }
                         }
+                    }
+                }
+                if !isVideo || settings.includeAudio {
+                    row("True peak") {
+                        PeakPicker(model: model) {
+                            settings.prioritizeTarget = false
+                            player.load(model, project: settings.output(model.project))
+                        }.labelsHidden()
                     }
                 }
             } else {
@@ -342,7 +366,7 @@ struct ExportSheet: View {
             let size = settings.renderSize(for: p)
             bits = Double(settings.videoBitrate(size: size, fps: p.fps)) + (settings.includeAudio ? 256_000 : 0)
         } else {
-            bits = 48000 * 24 * 2
+            bits = 48000 * Double(settings.wavDepth.rawValue) * 2
         }
         let megabytes = bits * settings.output(p).duration / 8 / 1_000_000
         return megabytes >= 1000 ? String(format: "~%.1f GB", megabytes / 1000) : String(format: "~%.0f MB", max(1, megabytes))
@@ -351,6 +375,7 @@ struct ExportSheet: View {
     // MARK: Actions
 
     private func setUp() {
+        settings.loudness = model.project.mastering?.target
         name = model.project.exportName ?? model.title
         if let dir = model.project.exportDir, FileManager.default.fileExists(atPath: dir) {
             folder = URL(fileURLWithPath: dir)
@@ -408,9 +433,24 @@ struct ExportSheet: View {
             failure = "There's nothing on the timeline.".localized
             return
         }
+        var confirmed = settings
+        if (settings.format == .wav || (isVideo && settings.includeAudio)), let risk = player.conflict {
+            let alert = EditroomAlert()
+            alert.messageText = "Loudness / True Peak".localized
+            alert.informativeText = String(format: "Target %.1f LUFS may cause heavy limiting. Suggested %.1f LUFS. Peak ceiling %.1f dBTP.".localized,
+                                           risk.target, risk.suggestion, p.mastering?.ceiling ?? -1)
+            alert.addButton(withTitle: "Use suggested loudness".localized)
+            alert.addButton(withTitle: "Keep target".localized)
+            alert.addButton(withTitle: "Back to adjustments".localized)
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: confirmed.loudness = risk.suggestion
+            case .alertSecondButtonReturn: confirmed.prioritizeTarget = true
+            default: return
+            }
+        }
         model.setExportTarget(name: clean, directory: folder.path)
         // It runs in the background; the toolbar shows how it's going.
-        model.exports.add(project: model.project, media: model.media, settings: settings, url: url)
+        model.exports.add(project: model.project, media: model.media, settings: confirmed, url: url)
         model.showExport = false
     }
 
@@ -418,7 +458,8 @@ struct ExportSheet: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if let failure {
+            if player.rendering { ProgressView().controlSize(.small) }
+            if let failure = failure ?? player.renderError {
                 Text(failure)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Color(hex: 0xFF7A6B))
@@ -433,7 +474,7 @@ struct ExportSheet: View {
         HStack(spacing: 8) {
             PillButton(title: "Cancel", prominent: false, large: true, shortcut: .cancelAction) { model.showExport = false }
             PillButton(title: "Export", prominent: true, large: true, shortcut: .defaultAction) { start() }
-                .disabled(model.project.duration <= 0)
+                .disabled(model.project.duration <= 0 || (player.rendering && !isXML && (!isVideo || settings.includeAudio)))
         }
     }
 }
@@ -479,17 +520,44 @@ final class PreviewPlayer: ObservableObject {
     @Published private(set) var progress = 0.0
     private(set) var duration = 0.0
     private var startTime = CMTime.zero
+    private var renderTask: Task<Void, Never>?
+    private var rendered: RenderFile?
+    @Published private(set) var renderError: String?
+    @Published private(set) var rendering = false
+    private(set) var conflict: (target: Double, suggestion: Double)?
     private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
 
     func load(_ model: EditorModel, project p: Project) {
-        if let o = timeObserver { player.removeTimeObserver(o); timeObserver = nil }
-        if let o = endObserver { NotificationCenter.default.removeObserver(o); endObserver = nil }
-        if isPlaying { player.pause(); isPlaying = false }
+        stop()
         let scale = min(1, 960 / CGFloat(max(p.width, p.height)))
         let size = CGSize(width: max(2, (CGFloat(p.width) * scale / 2).rounded() * 2),
                           height: max(2, (CGFloat(p.height) * scale / 2).rounded() * 2))
         guard let built = CompositionBuilder.build(project: p, media: model.media, renderSize: size) else { return }
+        let from = p.duration == model.project.duration ? model.playhead : 0
+        if p.usesMastering && built.hasAudio {
+            rendering = true
+            let key = PlaybackEngine.masterKey(p, media: model.media)
+            renderTask = Task { [weak self] in
+                do {
+                    let result = try await model.media.masterCache.prepare(built, key: key, plan: MasterPlan(p))
+                    guard let self, !Task.isCancelled else { return }
+                    self.rendered = result
+                    self.install(try MasterRender.replacingAudio(built, with: result), from: from, fps: p.fps)
+                    self.rendering = false
+                } catch {
+                    guard let self, !Task.isCancelled else { return }
+                    self.rendering = false
+                    if case let MasterFailure.conflict(target, suggestion) = error {
+                        self.conflict = (target, suggestion)
+                    }
+                    self.renderError = error.localizedDescription
+                }
+            }
+        } else { install(built, from: from, fps: p.fps) }
+    }
+
+    private func install(_ built: BuiltTimeline, from: Double, fps: Double) {
         let item = AVPlayerItem(asset: built.composition)
         item.videoComposition = built.videoComposition
         item.audioMix = built.audioMix
@@ -498,8 +566,7 @@ final class PreviewPlayer: ObservableObject {
         player.replaceCurrentItem(with: item)
         // Open on the frame under the playhead; playing from the very end starts over.
         // (For an in/out export, the playhead is measured from the range's start.)
-        let from = p.duration == model.project.duration ? model.playhead : 0
-        let t = min(max(0, from), max(0, built.duration - 1 / p.fps))
+        let t = min(max(0, from), max(0, built.duration - 1 / fps))
         startTime = CompositionBuilder.time(t)
         player.seek(to: startTime, toleranceBefore: .zero, toleranceAfter: .zero)
         duration = built.duration
@@ -544,10 +611,16 @@ final class PreviewPlayer: ObservableObject {
     }
 
     func stop() {
+        renderTask?.cancel()
+        renderTask = nil
+        rendering = false
+        renderError = nil
+        conflict = nil
         pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         player.replaceCurrentItem(with: nil)
+        rendered = nil
         isReady = false
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil

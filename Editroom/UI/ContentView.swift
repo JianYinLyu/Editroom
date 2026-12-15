@@ -19,27 +19,32 @@ struct ContentView: View {
                 PreviewView(model: model)
             } else {
             VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    LibraryView(model: model, media: model.media)
-                        .frame(width: layout.libraryWidth)
-                        // `--library-width N` (testing): the Media panel that wide.
-                        .onAppear {
-                            let args = CommandLine.arguments
-                            if let k = args.firstIndex(of: "--library-width"), args.count > k + 1, let w = Double(args[k + 1]) {
-                                layout.libraryWidth = min(440, max(190, w))
+                if model.audioStudio {
+                    AudioStudio(model: model)
+                        .allowsHitTesting(!locked)
+                } else {
+                    HStack(spacing: 0) {
+                        LibraryView(model: model, media: model.media)
+                            .frame(width: layout.libraryWidth)
+                            // `--library-width N` (testing): the Media panel that wide.
+                            .onAppear {
+                                let args = CommandLine.arguments
+                                if let k = args.firstIndex(of: "--library-width"), args.count > k + 1, let w = Double(args[k + 1]) {
+                                    layout.libraryWidth = min(440, max(190, w))
+                                }
                             }
+                            .background(MagicAnchor(key: "library"))
+                        Splitter(vertical: true) { x in
+                            layout.libraryWidth = min(440, max(190, x - frame.minX))
                         }
-                        .background(MagicAnchor(key: "library"))
-                    Splitter(vertical: true) { x in
-                        layout.libraryWidth = min(440, max(190, x - frame.minX))
+                        PreviewView(model: model)
+                        Hairline(vertical: true)
+                        InspectorView(model: model)
+                            .frame(width: InspectorView.width)
+                            .background(MagicAnchor(key: "inspector"))
                     }
-                    PreviewView(model: model)
-                    Hairline(vertical: true)
-                    InspectorView(model: model)
-                        .frame(width: InspectorView.width)
-                        .background(MagicAnchor(key: "inspector"))
+                    .allowsHitTesting(!locked)
                 }
-                .allowsHitTesting(!locked)
                 Splitter(vertical: false) { y in
                     layout.timelineHeight = min(max(200, geo.size.height - 240), max(170, frame.maxY - y))
                 }
@@ -113,6 +118,7 @@ struct WindowRoot: View {
                     HStack(spacing: 0) {
                         TabStrip(workspace: workspace)
                             .padding(.trailing, 14)
+                        StudioSwitcher(model: model).padding(.horizontal, 10)
                         ExportProgressPill(queue: model.exports)
                         if magicEnabled {
                             MagicButton(model: model)

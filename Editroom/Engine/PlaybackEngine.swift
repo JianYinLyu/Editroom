@@ -14,6 +14,164 @@ final class PlaybackEngine {
     private var audioKey: Int?
     private var audioDuration: Double = 0
     private var hasAudio = false
+    private var renderTask: Task<Void, Never>?
+    private var pendingPlay: Double?
+    private var monitorSource: BuiltTimeline?
+    private var auditionFile: RenderFile?
+    private(set) var auditionGain: Float = 1
+    private var monitorRevision = 0
+    private var liveKey: Int?
+    var monitoringLive: Bool { liveKey != nil }
+    private var lastCalibration: (target: Double?, gain: Float)?
+
+    // A gesture changes only the DSP parameters. Keep the same reader, clock and queued PCM.
+    func previewEffects(_ project: Project, media: MediaStore, plan: MasterPlan) {
+        if monitoringLive {
+            invalidateMaster(keepLive: true)
+            audioKey = nil
+            audio.updateLive(plan)
+            return
+        }
+        guard isPlaying, pendingPlay == nil,
+              let built = CompositionBuilder.build(project: project, media: media,
+                  renderSize: CGSize(width: 16, height: 16), includeVideo: false, includeAudio: true),
+              built.hasAudio else { return }
+        invalidateMaster()
+        audioKey = nil
+        startLive(built, project: project, media: media, plan: plan)
+    }
+
+    private func startLive(_ built: BuiltTimeline, project: Project, media: MediaStore, plan: MasterPlan) {
+        var base = project
+        base.mastering = MasterBus(ceiling: plan.bus.ceiling)
+        for i in base.audioTracks.indices { base.audioTracks[i].processing = nil }
+        let key = Self.masterKey(base, media: media)
+        let gain = plan.bus.target != nil && lastCalibration?.target == plan.bus.target ? lastCalibration?.gain ?? 1 : 1
+        var h = Hasher()
+        h.combine(key)
+        h.combine(plan.bus.target)
+        let signature = h.finalize()
+        if liveKey == signature {
+            audio.updateLive(plan)
+            return
+        }
+        liveKey = signature
+        hasAudio = true
+        monitorRevision &+= 1
+        let ids = built.composition.tracks(withMediaType: .audio).map(\.trackID)
+        audio.load(built.composition, mix: nil, duration: built.duration, tracks: [
+            busID: AudioStream.LaneConfig(tracks: ids, rate: 48000, needsSpectral: false, signature: monitorRevision)
+        ], live: LiveMaster(built, plan: plan, gain: gain))
+    }
+
+    /// Use the very same clock and renderer. These gains never enter the project or export.
+    func monitor(_ file: RenderFile?, gain: Float = 1) throws {
+        guard let source = monitorSource, let masterFile else { return }
+        if file === auditionFile && gain == auditionGain { return }
+        let bus = try MasterRender.replacingAudio(source, with: file ?? masterFile)
+        guard let track = bus.composition.tracks(withMediaType: .audio).first else { throw MasterFailure.source }
+        let parameters = AVMutableAudioMixInputParameters(track: track)
+        parameters.setVolume(min(1, max(0, gain)), at: .zero)
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [parameters]
+        liveKey = nil
+        auditionFile = file
+        auditionGain = gain
+        monitorRevision &+= 1
+        audio.load(bus.composition, mix: mix, duration: source.duration, tracks: [
+            busID: AudioStream.LaneConfig(tracks: [track.trackID], rate: 48000, needsSpectral: false,
+                                         signature: monitorRevision)
+        ])
+        if !isPlaying { scheduleAudioPrime(at: currentTime, delay: 0.04) }
+    }
+
+    func primaryRender(for key: Int) -> RenderFile? { audioKey == key ? masterFile : nil }
+    private let busID = UUID()
+    private(set) var masterFile: RenderFile?
+    private(set) var masterError: String?
+    var onMasterError: ((String) -> Void)?
+    var preparingMaster: Bool { renderTask != nil }
+
+    private func invalidateMaster(keepLive: Bool = false) {
+        if !keepLive { liveKey = nil }
+        renderTask?.cancel()
+        renderTask = nil
+        monitorSource = nil
+        auditionFile = nil
+        auditionGain = 1
+        masterFile = nil
+        masterError = nil
+        pendingPlay = nil
+    }
+
+    private func prepareBus(_ project: Project, media: MediaStore, key: Int, time: Double, studio: Bool) {
+        let fast = (studio || monitoringLive) && pendingPlay == nil
+        let resume = isPlaying && !fast
+        if !fast { pause() }
+        invalidateMaster(keepLive: fast)
+        if !fast {
+            audio.load(nil, mix: nil, duration: 0, tracks: [:])
+            hasAudio = false
+        }
+        let total = project.duration
+        guard let built = CompositionBuilder.build(project: project, media: media, renderSize: CGSize(width: 16, height: 16),
+                                                   includeVideo: false, includeAudio: true) else {
+            liveKey = nil
+            hasAudio = false
+            audio.load(nil, mix: nil, duration: 0, tracks: [:])
+            masterError = MasterFailure.source.localizedDescription
+            onMasterError?(MasterFailure.source.localizedDescription)
+            return
+        }
+        guard built.hasAudio else {
+            liveKey = nil
+            hasAudio = false
+            audio.load(nil, mix: nil, duration: 0, tracks: [:])
+            if resume { play(from: time) }
+            return
+        }
+        if resume { pendingPlay = time }
+        let plan = MasterPlan(project, prioritizeTarget: true)
+        if fast { startLive(built, project: project, media: media, plan: plan) }
+        renderTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: fast ? 350_000_000 : 40_000_000)
+                let file = try await media.masterCache.prepare(built, key: key, plan: plan)
+                guard let self, !Task.isCancelled, self.audioKey == key else { return }
+                self.lastCalibration = (plan.bus.target, file.calibration)
+                self.monitorSource = built
+                self.masterFile = file
+                self.hasAudio = true
+                if self.monitoringLive && self.isPlaying {
+                    // Preserve the reader and its filter history until playback stops.
+                    self.audio.calibrateLive(file.calibration)
+                } else {
+                    try self.installMaster(built, file: file, key: key)
+                }
+                self.renderTask = nil
+                if let t = self.pendingPlay {
+                    self.pendingPlay = nil
+                    self.play(from: t)
+                } else { self.scheduleAudioPrime(at: self.currentTime, delay: 0.04) }
+            } catch {
+                guard let self, !Task.isCancelled, self.audioKey == key else { return }
+                self.renderTask = nil
+                self.pendingPlay = nil
+                self.masterError = error.localizedDescription
+                self.onMasterError?(error.localizedDescription)
+            }
+        }
+    }
+
+    private func installMaster(_ source: BuiltTimeline, file: RenderFile, key: Int) throws {
+        let bus = try MasterRender.replacingAudio(source, with: file)
+        let ids = bus.composition.tracks(withMediaType: .audio).map(\.trackID)
+        liveKey = nil
+        audio.load(bus.composition, mix: nil, duration: source.duration,
+                   tracks: [busID: AudioStream.LaneConfig(tracks: ids, rate: 48000,
+                             needsSpectral: false, signature: key)])
+    }
+
     /// What the picture was last made from, so mute/solo/lock/audio-only edits never rebuild or flush video.
     private var videoKey: Int?
     private(set) var duration: Double = 0
@@ -61,13 +219,14 @@ final class PlaybackEngine {
         if let clock = audio.clock { p.sourceClock = clock }
     }
 
-    var isPlaying: Bool { player.rate != 0 || afterSeek == .startPlayback || awaitingAudioStart }
+    var isPlaying: Bool { pendingPlay != nil || player.rate != 0 || afterSeek == .startPlayback || awaitingAudioStart }
     /// True only while `AVPlayer` itself is actively advancing (excludes waiting for an in-flight seek before Play).
     private var playerRunning: Bool { player.rate != 0 }
     /// A seek is still on its way (testing).
     var seekInFlight: Bool { isSeeking }
 
     var currentTime: Double {
+        if let pendingPlay { return pendingPlay }
         if isSeeking || awaitingAudioStart { return targetTime }
         let raw = player.currentTime().seconds
         if let s = scheduledStart {
@@ -95,7 +254,7 @@ final class PlaybackEngine {
 
     /// Rebuilds the player item. Changes that don't alter audio or video skip building that side completely,
     /// and visual tweaks that keep the edit structure only swap `videoComposition`.
-    func rebuild(project: Project, media: MediaStore, at time: Double, refresh shouldRefresh: Bool = true) {
+    func rebuild(project: Project, media: MediaStore, at time: Double, refresh shouldRefresh: Bool = true, studio: Bool = false) {
         fps = project.fps
         hdr = project.isHDR
         let total = project.duration
@@ -110,14 +269,21 @@ final class PlaybackEngine {
         let audioClips = project.clips.filter { $0.kind == .audio }
         let newAudioKey = Self.audioFingerprint(project: project, audioClips: audioClips, media: media)
         if total <= 0 {
+            invalidateMaster()
             if audioKey != nil {
                 audioKey = nil
                 audioDuration = 0
                 cancelAudioPrime()
-        audio.stop()
+                audio.stop()
                 audio.load(nil, mix: nil, duration: 0, tracks: [:])
             }
+        } else if project.usesMastering && newAudioKey != audioKey {
+            audioKey = newAudioKey
+            audioDuration = total
+            prepareBus(project, media: media, key: newAudioKey, time: time, studio: studio)
         } else if newAudioKey != audioKey {
+            let resumeAfterRender = pendingPlay
+            invalidateMaster()
             audioKey = newAudioKey
             audioDuration = total
             let sound = CompositionBuilder.build(project: project, media: media, renderSize: CGSize(width: 16, height: 16),
@@ -150,6 +316,7 @@ final class PlaybackEngine {
             } else {
                 AudioKeepAlive.shared.stop()
             }
+            if let resumeAfterRender { play(from: resumeAfterRender) }
             if !isPlaying, hasAudio { scheduleAudioPrime(at: time, delay: 0.05) }
         } else if abs(audioDuration - total) > 1e-6 {
             audioDuration = total
@@ -248,9 +415,19 @@ final class PlaybackEngine {
 
     /// Fingerprint of everything that affects the audio `AVComposition` / `AVAudioMix` (excludes track mute/solo
     /// when nothing ducks, track lock, track gainDB which `AudioStream` applies dynamically, and non-audio edits).
+    static func masterKey(_ project: Project, media: MediaStore) -> Int {
+        audioFingerprint(project: project, audioClips: project.clips.filter { $0.kind == .audio }, media: media)
+    }
+
     private static func audioFingerprint(project: Project, audioClips: [Clip], media: MediaStore) -> Int {
         var h = Hasher()
         let ducking = project.audioTracks.contains { $0.duckUnder != nil }
+        if project.usesMastering {
+            h.combine(project.duration)
+            h.combine(project.fps)
+            h.combine(project.mastering)
+            h.combine(project.audioTracks)
+        }
         for t in project.audioTracks {
             h.combine(t.id)
             h.combine(t.duckUnder)
@@ -262,7 +439,7 @@ final class PlaybackEngine {
         }
         for var c in audioClips {
             // An equalizer is heard without reading the sound again.
-            c.eq = nil
+            if !project.usesMastering { c.eq = nil }
             h.combine(c)
             if let id = c.assetID, let rt = media.runtimes[id] {
                 h.combine(ObjectIdentifier(rt))
@@ -383,6 +560,8 @@ final class PlaybackEngine {
 
     /// Picture and sound start together, a moment from now (time for the sound to be read and queued).
     func play(from overrideTime: Double? = nil) {
+        if preparingMaster && !monitoringLive { pendingPlay = overrideTime ?? currentTime; return }
+        if let masterError { onMasterError?(masterError); return }
         guard player.currentItem != nil else { return }
         cancelAudioPrime()
         endScrubFrames()
@@ -494,6 +673,7 @@ final class PlaybackEngine {
     }
 
     func pause() {
+        pendingPlay = nil
         player.pause()
         // Where it stopped is where the picture belongs now (frames from elsewhere are kept off; see `take`).
         if !isSeeking && !awaitingAudioStart { targetTime = clamp(currentTime) }
@@ -503,6 +683,10 @@ final class PlaybackEngine {
         retire()
         cancelAudioPrime()
         audio.stop()
+        if monitoringLive, let monitorSource, let masterFile, let audioKey {
+            do { try installMaster(monitorSource, file: masterFile, key: audioKey) }
+            catch { masterError = error.localizedDescription }
+        }
         lastPausedAt = CACurrentMediaTime()
         afterSeek = .none
         settleHandoff()
@@ -564,6 +748,7 @@ final class PlaybackEngine {
     /// footage (a 4K screen recording, a phone clip) takes long enough to fall seconds behind a quick
     /// drag. The exact frame follows as soon as the scrub rests (`seek(to:)` again, not fast).
     func seek(to time: Double, fast: Bool = false) {
+        if pendingPlay != nil { pendingPlay = time }
         settleHandoff()
         cancelAudioPrime()
         playToken &+= 1
@@ -1257,6 +1442,7 @@ final class PlaybackEngine {
     /// Its tab went behind another: the players, their decoded frames and the sound's renderers are let go.
     /// The next rebuild makes them again.
     func unload() {
+        invalidateMaster()
         abandonHandoff()
         cancelSwap()
         cancelAudioPrime()

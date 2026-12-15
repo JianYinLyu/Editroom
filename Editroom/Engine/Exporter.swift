@@ -16,6 +16,8 @@ struct ExportSettings: Equatable {
     var includeAudio = true
     /// Target integrated loudness in LUFS; nil leaves levels as they are.
     var loudness: Double?
+    var wavDepth = WAVDepth.pcm24
+    var prioritizeTarget = false
     /// The output's shape. Anything but the sequence's own crops the picture to fit.
     var shape = Shape.original
     /// Which part of the picture to keep when cropping, as the crop's centre (0...1 across and down).
@@ -99,12 +101,14 @@ final class Exporter: ObservableObject {
     /// The finished file's loudness, when the export had a loudness target.
     private(set) var reached: LoudnessMeter.Result?
     private var job: ExportJob?
+    private var masterTask: Task<Void, Never>?
 
     func reset() {
         if state != .running { state = .idle }
     }
 
     func cancel() {
+        masterTask?.cancel()
         job?.cancelled = true
         measuringCancelled = true
     }
@@ -137,11 +141,15 @@ final class Exporter: ObservableObject {
                 await media.prepareEnhancedAudio(for: project)
                 guard !measuringCancelled else { state = .idle; return }
                 state = .idle
-                start(project: project, media: media, settings: settings, url: url)
+                start(project: whole, media: media, settings: settings, url: url)
             }
             return
         }
         let wantsAudio = settings.format == .wav || settings.includeAudio
+        if wantsAudio && project.usesMastering {
+            beginMaster(project, media: media, settings: settings, url: url)
+            return
+        }
         if let target = settings.loudness, wantsAudio,
            let mix = CompositionBuilder.build(project: project, media: media, renderSize: CGSize(width: 16, height: 16),
                                               includeVideo: false, includeAudio: true), mix.hasAudio {
@@ -183,6 +191,68 @@ final class Exporter: ObservableObject {
             return
         }
         begin(project: project, media: media, settings: settings, url: url)
+    }
+
+    private func beginMaster(_ project: Project, media: MediaStore, settings: ExportSettings, url: URL) {
+        let wav = settings.format == .wav
+        let size = settings.renderSize(for: project)
+        guard let built = CompositionBuilder.build(project: project, media: media, renderSize: size,
+            includeVideo: !wav, includeAudio: true, reframe: settings.crops(project) ? settings.reframe : nil,
+            upscale: true) else { state = .failed("The timeline is empty."); return }
+        guard built.hasAudio else {
+            if wav { state = .failed("There's no audio on the timeline.") }
+            else { begin(project: project, media: media, settings: settings, url: url) }
+            return
+        }
+        let plan = MasterPlan(project, target: settings.loudness, prioritizeTarget: settings.prioritizeTarget)
+        let key = PlaybackEngine.masterKey(project, media: media)
+        let staging = RenderFile(ext: settings.fileExtension, directory: url.deletingLastPathComponent())
+        state = .running
+        measuringCancelled = false
+        masterTask = Task { [self] in
+            defer { masterTask = nil; job = nil; Upscaler.shared.purge() }
+            do {
+                let source = try await media.masterCache.prepare(built, key: key, plan: plan)
+                try Task.checkCancellation()
+                progress = 0.45
+                if wav {
+                    let work = Task.detached { try MasterRender.wav(source, into: staging, depth: settings.wavDepth) }
+                    try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
+                } else {
+                    let ready = try MasterRender.replacingAudio(built, with: source)
+                    let movie = try ExportJob(built: ready, settings: settings, size: size, fps: project.fps, url: staging.url)
+                    self.job = movie
+                    try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                        movie.run(progress: { [weak self] p in
+                            Task { @MainActor in
+                                guard let self, self.job === movie else { return }
+                                self.progress = max(self.progress, 0.45 + 0.5 * p)
+                            }
+                        }, completion: { error in
+                            withExtendedLifetime(source) {
+                                if let error { c.resume(throwing: error) } else { c.resume() }
+                            }
+                        })
+                    }
+                }
+                try Task.checkCancellation()
+                let level = await Task.detached { LoudnessMeter.measure(file: staging.url) }.value
+                try Task.checkCancellation()
+                self.reached = level
+                guard let level, level.truePeakDB <= plan.bus.ceiling,
+                      plan.bus.target.map({ abs(level.lufs - $0) <= 0.2 }) ?? true else {
+                    throw MasterFailure.verification
+                }
+                let fm = FileManager.default
+                if fm.fileExists(atPath: url.path) {
+                    _ = try fm.replaceItemAt(url, withItemAt: staging.url)
+                } else { try fm.moveItem(at: staging.url, to: url) }
+                progress = 1
+                state = .done(url)
+            } catch {
+                state = Task.isCancelled ? .idle : .failed(error.localizedDescription)
+            }
+        }
     }
 
     /// The highest true peak a loudness-targeted export may have: −1 dBTP, as streaming services ask, with room in a
@@ -296,7 +366,9 @@ final class ExportQueue: ObservableObject {
     func add(project: Project, media: MediaStore, settings: ExportSettings, url: URL) {
         self.media = media
         clearTimer?.invalidate()
-        items.append(Item(url: url, project: project, settings: settings))
+        var resolved = settings
+        resolved.loudness = settings.loudness ?? project.mastering?.target
+        items.append(Item(url: url, project: project, settings: resolved))
         startNext()
     }
 
@@ -373,6 +445,7 @@ final class ExportJob {
 
     /// Set: the sound goes through a true-peak limiter with this ceiling (dBTP) on its way to the file.
     private var limiter: PeakLimiter?
+    private var dither: TPDFDither?
     /// Gain put on the sound on its way to the file (a loudness target's), before the limiter.
     private var gain: Float = 1
     /// The sound is read as floats and worked on (gain, limiter) before it's written.
@@ -422,6 +495,8 @@ final class ExportJob {
 
     private func floatBuffer(_ data: [Float]) -> CMSampleBuffer? {
         guard let format = limitedFormat, let start = limitedStart, !data.isEmpty else { return nil }
+        var data = data
+        dither?.apply(to: &data)
         let frames = data.count / 2
         let bytes = frames * 8
         var block: CMBlockBuffer?
@@ -495,7 +570,8 @@ final class ExportJob {
             // Boosted (> 0 dB track/clip gain) or limited sound is read as 32-bit floats so headroom divided out
             // of `AVAudioMix` (which clamps at 1.0) is restored cleanly without intermediate integer clipping.
             let boost = built.audioBoost
-            let float = limitDB != nil || gainDB != 0 || boost > 1.0001 || built.usesEqualizer
+            if wav && settings.wavDepth == .pcm16 { dither = TPDFDither() }
+            let float = (wav && settings.wavDepth != .pcm24) || limitDB != nil || gainDB != 0 || boost > 1.0001 || built.usesEqualizer
             processing = float
             gain = Float(pow(10, gainDB / 20)) * boost
             limiter = limitDB.map { PeakLimiter(ceilingDB: $0) }
@@ -542,8 +618,8 @@ final class ExportJob {
                 stereo.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
                 let layout = Data(bytes: &stereo, count: MemoryLayout<AudioChannelLayout>.size)
                 var wavOut = pcm
-                wavOut[AVLinearPCMBitDepthKey] = 24
-                wavOut[AVLinearPCMIsFloatKey] = false
+                wavOut[AVLinearPCMBitDepthKey] = settings.wavDepth.rawValue
+                wavOut[AVLinearPCMIsFloatKey] = settings.wavDepth == .float32
                 var settingsOut: [String: Any] = wav ? wavOut : [
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
                     AVSampleRateKey: 48000,
