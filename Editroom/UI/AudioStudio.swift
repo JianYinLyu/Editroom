@@ -58,6 +58,8 @@ struct StudioVideo: View {
 
 struct AudioStudio: View {
     @ObservedObject var model: EditorModel
+    @StateObject private var batch = BatchQueue()
+    @State private var showBatch = false
     @StateObject private var picture = StudioPicture()
     @StateObject var monitor = StudioMonitor()
     @State private var track: UUID?
@@ -93,6 +95,14 @@ struct AudioStudio: View {
                     if monitor.adjusting {
                         Label("Live preview", systemImage: "speaker.wave.2.fill").foregroundStyle(Theme.accent)
                     } else if monitor.busy { ProgressView().controlSize(.small).help("Analyzing audio") }
+                    Button {
+                        model.pause()
+                        if batch.rows.isEmpty {
+                            let bus = model.project.mastering ?? MasterBus()
+                            batch.configure(BatchOptions(target: bus.target ?? -14, ceiling: bus.ceiling, effects: bus.effects))
+                        }
+                        showBatch = true
+                    } label: { Label("Batch mastering", systemImage: "square.stack") }
                     Button { importAudio() } label: { Label("Add audio",systemImage:"plus") }
                     if video {
                         Button { if picture.floating { picture.close() }; hidden.toggle() } label: {
@@ -139,6 +149,7 @@ struct AudioStudio: View {
         }
         .foregroundStyle(Theme.text)
         .background(Theme.bg)
+        .sheet(isPresented: $showBatch) { BatchSheet(queue: batch) }
         .task(id: analysisKey) { await monitor.follow(model, key: key) }
         .onChange(of: model.project.audioTracks.map(\.id)) { _, ids in
             if let track, !ids.contains(track) { self.track = nil }

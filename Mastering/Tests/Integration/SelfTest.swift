@@ -159,6 +159,7 @@ import AVFoundation
         try checkToneLibrary(editor)
         try await checkAuto(editor, p, directory)
         try await checkReference(editor, p, inputs, directory)
+        try await checkBatch(inputs, directory)
         // Closing the only panel can end a windowless test process on macOS.
         let picture = StudioPicture()
         picture.show(editor)
@@ -167,6 +168,113 @@ import AVFoundation
         picture.close()
         precondition(!picture.floating)
         print("P3 spectrum, A/B, undo, panel OK", a.lufs, b.lufs)
+    }
+
+    static func checkBatch(_ inputs: URL, _ directory: URL) async throws {
+        let fm = FileManager.default
+        let quiet = inputs.appendingPathComponent("intro.wav")
+        let main = inputs.appendingPathComponent("music.wav")
+        let missing = directory.appendingPathComponent("missing.wav")
+        let queue = BatchQueue()
+        func waitForQueue(_ queue: BatchQueue) async throws {
+            for _ in 0..<3000 where queue.busy { try await Task.sleep(for: .milliseconds(20)) }
+            if queue.busy { throw MasterFailure.verification }
+        }
+        queue.add([quiet, main, missing])
+        queue.analyze()
+        queue.cancel()
+        try await waitForQueue(queue)
+        guard queue.pending.count == 3 else { throw MasterFailure.verification }
+        queue.analyze()
+        try await waitForQueue(queue)
+        guard queue.ready == [0, 1], queue.rows[2].problem != nil else {
+            print("P5 singles failure", queue.rows.map { $0.problem ?? "-" })
+            throw MasterFailure.verification
+        }
+        for row in queue.rows.prefix(2) {
+            guard let r = row.result, abs(r.after.lufs + 14) <= 0.2, r.after.truePeakDB <= -1 else {
+                throw MasterFailure.verification
+            }
+            print("P5 single", r.before.lufs, r.after.lufs, r.after.truePeakDB)
+        }
+        let blocked = directory.appendingPathComponent("music - Master.wav")
+        let sentinel = Data("preserve".utf8)
+        try sentinel.write(to: blocked)
+        queue.publish(to: directory)
+        try await waitForQueue(queue)
+        guard let finished = queue.rows[0].destination, queue.rows[1].problem != nil,
+              try Data(contentsOf: blocked) == sentinel else { throw MasterFailure.verification }
+        let first = try Data(contentsOf: finished)
+        let alternate = directory.appendingPathComponent("retry")
+        try fm.createDirectory(at: alternate, withIntermediateDirectories: false)
+        queue.publish(to: alternate, only: 1)
+        try await waitForQueue(queue)
+        try fm.copyItem(at: main, to: missing)
+        queue.analyze(only: 2)
+        try await waitForQueue(queue)
+        guard queue.ready == [2], queue.rows[1].destination != nil, try Data(contentsOf: finished) == first,
+              !fm.fileExists(atPath: alternate.appendingPathComponent(finished.lastPathComponent).path)
+            else { throw MasterFailure.verification }
+        do {
+            try BatchMaster.checkSpace(directory, bytes: Int64.max)
+            throw MasterFailure.verification
+        } catch BatchProblem.space {}
+        queue.remove(2)
+        queue.configure(BatchOptions(album: true, gap: 1.5))
+        queue.analyze()
+        try await waitForQueue(queue)
+        guard let intro = queue.rows[0].result, let lead = queue.rows[1].result else {
+            print("P5 album failure", queue.rows.map { $0.problem ?? "-" })
+            throw MasterFailure.verification
+        }
+        let contrast = lead.after.lufs - intro.after.lufs
+        print("P5 album", intro.startLUFS, intro.endLUFS, intro.gain, intro.after.lufs, lead.after.lufs, contrast)
+        guard intro.gain == lead.gain, contrast > 9, abs(contrast - (lead.before.lufs - intro.before.lufs)) < 0.1,
+              intro.after.truePeakDB <= -1, lead.after.truePeakDB <= -1 else { throw MasterFailure.verification }
+        queue.publish(to: directory)
+        try await waitForQueue(queue)
+        guard queue.ready.isEmpty, queue.rows.allSatisfy({ !$0.outdated }) else { throw MasterFailure.verification }
+        let view = NSHostingView(rootView: BatchSheet(queue: queue))
+        view.frame = NSRect(x: 0, y: 0, width: 880, height: 570)
+        view.layoutSubtreeIfNeeded()
+        if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("batch.png"))
+        }
+        queue.move(0, to: 1)
+        guard queue.pending.count == 2, queue.rows.allSatisfy({ $0.outdated }) else { throw MasterFailure.verification }
+        var item = queue.rows[0].item
+        item.trim = -2
+        item.tone = .acoustic
+        queue.edit(0, item)
+        queue.configure(BatchOptions(album: true, gap: 0.5, depth: .float32))
+        queue.analyze()
+        try await waitForQueue(queue)
+        guard queue.ready.count == 2, try Data(contentsOf: finished) == first else { throw MasterFailure.verification }
+        let duplicates = BatchQueue()
+        duplicates.add([main, main])
+        duplicates.analyze()
+        try await waitForQueue(duplicates)
+        let pair = directory.appendingPathComponent("duplicates")
+        try fm.createDirectory(at: pair, withIntermediateDirectories: false)
+        duplicates.publish(to: pair)
+        try await waitForQueue(duplicates)
+        guard Set(duplicates.rows.compactMap { $0.destination }).count == 2 else { throw MasterFailure.verification }
+        let risk = BatchQueue()
+        risk.configure(BatchOptions(target: -14, ceiling: -24, depth: .pcm16))
+        risk.add([main])
+        risk.analyze()
+        try await waitForQueue(risk)
+        guard let suggested = risk.rows[0].suggestion, risk.ready.isEmpty else { throw MasterFailure.verification }
+        risk.analyze(only: 0, choice: .target)
+        try await waitForQueue(risk)
+        guard risk.ready.isEmpty, risk.rows[0].problem != nil else { throw MasterFailure.verification }
+        risk.configure(BatchOptions(target: -14, ceiling: -24, depth: .pcm24))
+        risk.analyze(only: 0, choice: .quality(suggested))
+        try await waitForQueue(risk)
+        guard let safer = risk.rows[0].result, safer.requested == -14, safer.confirmed == suggested,
+              safer.after.truePeakDB <= -24 else { throw MasterFailure.verification }
+        print("P5 singles, album, retry, space, cancellation, conflicts, order, trim and peak guard passed")
     }
 
     static func checkReference(_ editor: EditorModel, _ mix: Project, _ inputs: URL, _ directory: URL) async throws {

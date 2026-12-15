@@ -23,6 +23,7 @@ say -v Meijia -o "$base/input/voice.aiff" '今天我們在這裡，聽見兩條�
 ffmpeg -v error -y -i "$base/input/voice.aiff" -ar 48000 "$base/input/voice.wav"
 ffmpeg -v error -y -f lavfi -i 'aevalsrc=0.14*sin(440*PI*t)+0.12*sin(880*PI*t)+0.05*sin(13000*PI*t)|0.13*sin(440*PI*t)+0.11*sin(1320*PI*t)+0.04*sin(13000*PI*t):s=48000:d=6' "$base/input/music.wav"
 ffmpeg -v error -y -f lavfi -i 'aevalsrc=0.2*sin(120*PI*t)|0.18*sin(120*PI*t):s=44100:d=4' "$base/input/reference.wav"
+ffmpeg -v error -y -i "$base/input/music.wav" -af volume=-12dB -ar 44100 "$base/input/intro.wav"
 out=$(mktemp -d "$base/check.XXXXXX")
 echo "$out"
 "$base/Derived/Build/Products/$config/TheOne.app/Contents/MacOS/TheOne" --selftest "$base/input" "$out" | tee "$out/test.log" | grep -v '^PACKET '

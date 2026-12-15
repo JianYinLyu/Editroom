@@ -55,3 +55,31 @@ for start in (48000, 144000, 216000):
     print('AAC offset at',start/48000,'seconds:',offset,'frames')
     assert abs(offset)<=240
 print('P2 PCM, formats and alignment checks passed')
+
+# P5 uses the same musical signal at two levels. Decode the published WAVs independently.
+def batch_levels(paths):
+    args = ['ffmpeg', '-nostats', '-hide_banner']
+    for name in paths:
+        stream = json.loads(run('ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries',
+                                'stream=codec_name,sample_rate,channels,duration', '-of', 'json', folder/name))['streams'][0]
+        assert stream['codec_name'] == 'pcm_s24le' and stream['sample_rate'] == '48000' and stream['channels'] == 2
+        assert abs(float(stream['duration']) - 6) < 0.001
+        args.extend(['-i', folder/name])
+    chain = '[0:a]'
+    if len(paths) == 2:
+        chain = ('anullsrc=r=48000:cl=stereo:d=1.5[gap];'
+                 '[0:a][gap][1:a]concat=n=3:v=0:a=1,')
+    report = subprocess.run(args + ['-filter_complex', chain + 'ebur128=peak=true', '-f', 'null', '-'],
+                            stderr=subprocess.PIPE, text=True, check=True).stderr.split('Summary:')[-1]
+    lufs = float(re.search(r'I:\s+([-.\d]+) LUFS', report)[1])
+    peak = float(re.search(r'Peak:\s+([-.\d]+)', report)[1])
+    print('P5 EBU', paths, lufs, peak)
+    assert peak <= -1
+    return lufs
+
+for name in ['intro - Master.wav', 'retry/music - Master.wav']:
+    assert abs(batch_levels([name]) + 14) <= 0.20001
+album = ['01 - intro - Master.wav', '02 - music - Master.wav']
+intro, main = (batch_levels([name]) for name in album)
+assert abs(main - intro - 12) < 0.21
+batch_levels(album)  # Report whole-album loudness without an acceptance threshold.

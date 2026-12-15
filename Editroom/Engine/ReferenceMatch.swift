@@ -43,6 +43,13 @@ struct ReferenceAudio {
     let report: AutoTone.Report
 
     static func read(_ url: URL) throws -> Self {
+        let file = try MasterInput.decode(url)
+        return try Self(url: url, file: file, report: AutoMaster.analyze(file, bus: MasterBus()))
+    }
+}
+
+enum MasterInput {
+    static func decode(_ url: URL) throws -> RenderFile {
         guard url.isFileURL else { throw MasterFailure.source }
         let asset = AVURLAsset(url: url)
         guard let audio = asset.tracks(withMediaType: .audio).first else { throw MasterFailure.source }
@@ -70,7 +77,7 @@ struct ReferenceAudio {
             }
             guard reader.status == .completed else { throw reader.error ?? MasterFailure.source }
         }
-        return try Self(url: url, file: file, report: AutoMaster.analyze(file, bus: MasterBus()))
+        return file
     }
 }
 

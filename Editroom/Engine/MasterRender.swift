@@ -134,7 +134,7 @@ enum MasterRender {
         try append(chain.flush())
     }
 
-    private static func read(_ file: RenderFile, _ consume: ([Float]) throws -> Void) throws {
+    static func read(_ file: RenderFile, _ consume: ([Float]) throws -> Void) throws {
         let input = try AVAudioFile(forReading: file.url, commonFormat: .pcmFormatFloat32, interleaved: true)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(frames)),
               let data = buffer.floatChannelData else { throw MasterFailure.source }
@@ -146,7 +146,7 @@ enum MasterRender {
         }
     }
 
-    private static func finalize(_ source: RenderFile, into file: RenderFile, gain: Double, ceiling: Double) throws {
+    static func finalize(_ source: RenderFile, into file: RenderFile, gain: Double, ceiling: Double) throws {
         let output = try writer(file)
         var limiter = PeakLimiter(ceilingDB: ceiling - OfflineMaster.safetyDB)
         var trim = 2 * limiter.latency
