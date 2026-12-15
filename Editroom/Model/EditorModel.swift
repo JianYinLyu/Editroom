@@ -962,6 +962,11 @@ final class EditorModel: ObservableObject {
         commitLive()
         var p = project
         body(&p)
+        // A manual tone change takes ownership of the applied values.
+        if project.referenceMatch != nil, p.referenceMatch == project.referenceMatch,
+           p.mastering?.effects != project.mastering?.effects {
+            p.referenceMatch = nil
+        }
         p.sanitize()
         guard p != project else { return }
         undoStack.append(project)

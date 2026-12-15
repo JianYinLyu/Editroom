@@ -108,13 +108,6 @@ import AVFoundation
         guard monitor.dry === dry, monitor.canCompare, !editor.engine.preparingMaster else { throw MasterFailure.verification }
         print("Reused original after bass change")
         monitor.stop()
-        let picture = StudioPicture()
-        picture.show(editor)
-        precondition(picture.floating)
-        picture.checkScreen()
-        picture.close()
-        precondition(!picture.floating)
-        print("P3 spectrum, A/B, undo, panel OK", a.lufs, b.lufs)
         engine.loopSpan = (1, 2)
         engine.seek(to: 1.5)
         engine.audio.prime(at: 1.5)
@@ -165,6 +158,69 @@ import AVFoundation
         }
         try checkToneLibrary(editor)
         try await checkAuto(editor, p, directory)
+        try await checkReference(editor, p, inputs, directory)
+        // Closing the only panel can end a windowless test process on macOS.
+        let picture = StudioPicture()
+        picture.show(editor)
+        precondition(picture.floating)
+        picture.checkScreen()
+        picture.close()
+        precondition(!picture.floating)
+        print("P3 spectrum, A/B, undo, panel OK", a.lufs, b.lufs)
+    }
+
+    static func checkReference(_ editor: EditorModel, _ mix: Project, _ inputs: URL, _ directory: URL) async throws {
+        editor.rebuildSuspended = false
+        editor.mutate { $0 = mix }
+        editor.flushRebuild()
+        let original = editor.project
+        let matcher = ReferenceMatcher()
+        let monitor = StudioMonitor()
+        let url = directory.appendingPathComponent("reference.wav")
+        try FileManager.default.copyItem(at: inputs.appendingPathComponent("reference.wav"), to: url)
+        matcher.start(url, model: editor, monitor: monitor)
+        matcher.cancel()
+        guard editor.project == original else { throw MasterFailure.verification }
+        matcher.start(url, model: editor, monitor: monitor)
+        for _ in 0..<600 where matcher.busy { try await Task.sleep(for: .milliseconds(50)) }
+        guard let match = editor.project.referenceMatch, editor.project.assets == original.assets,
+              editor.project.mastering?.effects != original.mastering?.effects else {
+            print("Reference failed", matcher.message as Any)
+            throw MasterFailure.verification
+        }
+        editor.flushRebuild()
+        let matched = editor.project
+        let key = PlaybackEngine.masterKey(matched, media: editor.media)
+        let follow = Task { await monitor.follow(editor, key: key) }
+        defer { follow.cancel(); monitor.stop() }
+        for _ in 0..<600 where !monitor.canHearReference && monitor.problem == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard monitor.canHearReference else {
+            print("Monitor failed", monitor.problem as Any)
+            throw MasterFailure.verification
+        }
+        monitor.listen(.original)
+        guard monitor.mode == .original, let a = monitor.level else { throw MasterFailure.verification }
+        monitor.listen(.processed)
+        guard monitor.mode == .processed, let b = monitor.level else { throw MasterFailure.verification }
+        monitor.listen(.reference)
+        guard monitor.mode == .reference, let c = monitor.level, abs(a.lufs-b.lufs) < 0.01,
+              abs(b.lufs-c.lufs) < 0.01, editor.project == matched else { throw MasterFailure.verification }
+        monitor.listen(.normal)
+        try FileManager.default.removeItem(at: url)
+        var reopened = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(matched))
+        guard reopened == matched else { throw MasterFailure.verification }
+        reopened.finishMatch(restore: false)
+        guard reopened.mastering == matched.mastering, reopened.referenceMatch == nil else { throw MasterFailure.verification }
+        var zero = match
+        zero.amounts = MatchAmounts(tone: 0, dynamics: 0, stereo: 0)
+        reopened = matched
+        reopened.setMatch(zero)
+        guard reopened.mastering == original.mastering else { throw MasterFailure.verification }
+        reopened.finishMatch(restore: true)
+        guard reopened == original else { throw MasterFailure.verification }
+        print("P4 reference A/B/C, settings round trip, restore OK", a.lufs, b.lufs, c.lufs)
     }
 
     static func checkToneLibrary(_ editor: EditorModel) throws {

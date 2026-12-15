@@ -27,6 +27,8 @@ actor StudioAnalysis {
 
     deinit { vDSP_destroy_fftsetup(fftSetup) }
 
+    func duration() -> Double { Double(reader.length) / 48000 }
+
     func levels() -> LoudnessMeter.Result? { LoudnessMeter.measure(file: file.url) }
 
     func frame(_ seconds: Double) throws -> Frame {
@@ -74,7 +76,13 @@ actor StudioAnalysis {
 
 @MainActor
 final class StudioMonitor: ObservableObject {
-    enum Listen: String { case normal, original, processed }
+    enum Listen: String { case normal, original, processed, reference }
+    @Published var referenceAudio: ReferenceAudio?
+    @Published private(set) var canHearReference = false
+    private var referenceAnalysis: StudioAnalysis?
+    private var referenceDuration = 0.0
+    private var plainSource: BuiltTimeline?
+    private weak var editor: EditorModel?
     @Published var adjusting = false {
         didSet {
             if adjusting {
@@ -88,7 +96,7 @@ final class StudioMonitor: ObservableObject {
     @Published private(set) var problem: String?
     @Published private var processed: LoudnessMeter.Result?
     var level: LoudnessMeter.Result? {
-        guard let r = mode == .original ? original : processed else { return nil }
+        guard let r = mode == .reference ? referenceAudio?.report.level : (mode == .original ? original : processed) else { return nil }
         return .init(lufs: r.lufs + offset, peakDB: r.peakDB + offset, truePeakDB: r.truePeakDB + offset)
     }
     @Published private(set) var canCompare = false
@@ -110,10 +118,15 @@ final class StudioMonitor: ObservableObject {
     func stop() {
         cached = nil
         reset()
+        referenceAudio = nil
     }
 
     private func reset() {
-        try? engine?.monitor(nil)
+        try? engine?.endMonitor(editor)
+        editor = nil
+        plainSource = nil
+        canHearReference = false
+        referenceAnalysis = nil
         engine = nil
         mode = .normal
         canCompare = false
@@ -130,10 +143,27 @@ final class StudioMonitor: ObservableObject {
 
     func listen(_ choice: Listen) {
         guard let engine, let original, let level = processed, canCompare else { return }
-        let matched = min(original.lufs, level.lufs, original.lufs - original.truePeakDB - 1)
-        let gain = choice == .normal ? 0 : matched - (choice == .original ? original.lufs : level.lufs)
+        var matched = min(original.lufs, level.lufs, original.lufs - original.truePeakDB - 1, level.lufs - level.truePeakDB - 1)
+        if canHearReference, let c = referenceAudio?.report.level {
+            matched = min(matched, c.lufs, c.lufs - c.truePeakDB - 1)
+        }
+        let file: RenderFile?
+        let gain: Double
+        switch choice {
+        case .normal: file = nil; gain = 0
+        case .original: file = dry; gain = matched - original.lufs
+        case .processed: file = plainSource == nil ? nil : dry; gain = matched - level.lufs
+        case .reference:
+            guard canHearReference, let audio = referenceAudio else { return }
+            file = audio.file
+            gain = matched - audio.report.level.lufs
+        }
         do {
-            try engine.monitor(choice == .original ? dry : nil, gain: Float(pow(10, gain/20)))
+            if choice == .normal {
+                try engine.endMonitor(editor)
+            } else {
+                try engine.monitor(file, gain: Float(pow(10, gain/20)), fallback: plainSource, loop: choice == .reference)
+            }
             mode = choice
             offset = gain
         } catch { problem = error.localizedDescription }
@@ -143,18 +173,26 @@ final class StudioMonitor: ObservableObject {
         guard !Task.isCancelled else { return }
         reset()
         let p = model.project
+        if p.referenceMatch == nil { referenceAudio = nil }
         guard p.duration > 0, p.audioTracks.contains(where: { p.isAudible($0) }),
               let built = CompositionBuilder.build(project: p, media: model.media,
                   renderSize: CGSize(width: 16,height: 16), includeVideo: false, includeAudio: true),
               built.hasAudio else { return }
+        editor = model
         engine = model.engine
         busy = true
         do {
             var base = p
-            for i in base.audioTracks.indices { base.audioTracks[i].processing = nil }
+            if p.referenceMatch != nil {
+                base.finishMatch(restore: true)
+            } else {
+                for i in base.audioTracks.indices { base.audioTracks[i].processing = nil }
+                base.mastering = nil
+            }
             // Include clip EQ, gain, mute, solo and duration in the reference key even on bypass.
-            base.mastering = MasterBus()
-            let referenceKey = PlaybackEngine.masterKey(base, media: model.media)
+            var fingerprint = base
+            if fingerprint.mastering == nil { fingerprint.mastering = MasterBus() }
+            let referenceKey = PlaybackEngine.masterKey(fingerprint, media: model.media)
             if cached?.key != referenceKey {
                 cached = nil
                 let plan = MasterPlan(base)
@@ -191,6 +229,30 @@ final class StudioMonitor: ObservableObject {
             } else {
                 processed = original
                 wetAnalysis = dryAnalysis
+                if p.referenceMatch != nil { plainSource = built }
+            }
+            if let match = p.referenceMatch {
+                do {
+                    if referenceAudio?.url != match.url {
+                        let worker = Task.detached(priority: .utility) { try ReferenceAudio.read(match.url) }
+                        let loaded = try await withTaskCancellationHandler(operation: { try await worker.value },
+                                                                         onCancel: { worker.cancel() })
+                        try Task.checkCancellation()
+                        referenceAudio = loaded
+                    }
+                    if let audio = referenceAudio {
+                        let analysis = try StudioAnalysis(audio.file)
+                        let length = await analysis.duration()
+                        try Task.checkCancellation()
+                        referenceDuration = length
+                        referenceAnalysis = analysis
+                        canHearReference = length > 0 && original != nil && processed != nil
+                        canCompare = canHearReference || canCompare
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    problem = "Reference unavailable. Choose the file again. Your tone settings are saved.".localized
+                }
             }
             busy = false
             var last = -1.0
@@ -199,7 +261,9 @@ final class StudioMonitor: ObservableObject {
                 let time = model.playhead
                 let choice = mode
                 if last != time || previous != choice {
-                    if var sample = try await (choice == .original ? dryAnalysis : wetAnalysis)?.frame(time) {
+                    let analyzer = choice == .reference ? referenceAnalysis : (choice == .original ? dryAnalysis : wetAnalysis)
+                    let position = choice == .reference ? time.truncatingRemainder(dividingBy: referenceDuration) : time
+                    if var sample = try await analyzer?.frame(position) {
                         try Task.checkCancellation()
                         if mode == choice {
                             sample.rms += offset

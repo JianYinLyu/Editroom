@@ -5,6 +5,7 @@ struct AutoTone {
     struct Report {
         let level: LoudnessMeter.Result
         let low, high, harshFraction, spread, correlation, crest: Double
+        let sideRatio: Double
         let clipped: Int
         let effects: MasteringSettings
     }
@@ -81,6 +82,7 @@ struct AutoTone {
             s.density = min(12, s.density + 1.5)
         }
         return Report(level: level, low: low, high: high, harshFraction: harsh, spread: spread,
-                      correlation: correlation, crest: crest, clipped: clipped, effects: s)
+                      correlation: correlation, crest: crest,
+                      sideRatio: max(0, left + right - 2 * cross) / max(1e-12, left + right + 2 * cross), clipped: clipped, effects: s)
     }
 }

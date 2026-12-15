@@ -2,11 +2,11 @@
 
 ## 將 PipoToy AudioBox 母帶功能整合進 TheOne
 
-**2026-12-16 · P3 即時調音與 P4 一鍵自動調音均已通過使用者實測。音色預設庫已通過整合測試，待使用者試聽。**
+**2026-12-16 · P3 即時調音與 P4 一鍵自動調音均已通過使用者實測。音色預設庫已通過整合測試，參考曲匹配已實作，待試聽。**
 
 [技術規格書](planning/MASTERING_SPEC.md) · [六階段開發路線圖](planning/MASTERING_ROADMAP.md)
 
-[P4 自動調音與音色預設庫](Mastering/Reports/P4.md) · [P3 工作室測試](Mastering/Reports/P3.md) · [P2 實測與未決事項](Mastering/Reports/P2.md) · [P1 實測紀錄](Mastering/Reports/P1.md) · 已試聽一首歌曲，尚待更多素材與歷史專案複測。開發順序與階段驗收以路線圖為準，下方按功能分類追蹤。
+[P4 自動調音、音色預設庫與參考曲匹配](Mastering/Reports/P4.md) · [P3 工作室測試](Mastering/Reports/P3.md) · [P2 實測與未決事項](Mastering/Reports/P2.md) · [P1 實測紀錄](Mastering/Reports/P1.md) · 已試聽一首歌曲，尚待更多素材與歷史專案複測。開發順序與階段驗收以路線圖為準，下方按功能分類追蹤。
 
 整合目標是讓使用者在 TheOne 裡完成影音剪輯、混音、母帶試聽與成品匯出。
 

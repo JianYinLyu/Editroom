@@ -212,4 +212,29 @@ adjustable.strength = 201
 try rejects(.invalidSettings) { _ = try MasteringChain(adjustable) }
 adjustable.strength = -1
 try rejects(.invalidSettings) { _ = try MasteringChain(adjustable) }
+
+func referenceReport(_ power: Double, _ range: Double) -> AutoTone.Report {
+    .init(level: bassReport.level, low: power, high: power, harshFraction: 0, spread: range,
+          correlation: 0.5, crest: range, sideRatio: power, clipped: 0, effects: MasteringSettings())
+}
+let referenceCurve = ReferenceCurve(source: referenceReport(0.001, 18), reference: referenceReport(0.4, 4))
+let noMatch = MatchAmounts(tone: 0, dynamics: 0, stereo: 0)
+try check(referenceCurve.apply(full, amounts: noMatch) == full, "zero reference amounts are transparent")
+let flat = MasteringSettings()
+var expectedTone = flat
+expectedTone.bass = 4
+expectedTone.clarity = 3
+try check(referenceCurve.apply(flat, amounts: .init(tone: 100, dynamics: 0, stereo: 0)) == expectedTone, "bounded tone only")
+var expectedDynamics = flat
+expectedDynamics.density = 3
+try check(referenceCurve.apply(flat, amounts: .init(tone: 0, dynamics: 100, stereo: 0)) == expectedDynamics, "bounded dynamics only")
+var expectedStereo = flat
+expectedStereo.width = 124
+try check(referenceCurve.apply(flat, amounts: .init(tone: 0, dynamics: 0, stereo: 100)) == expectedStereo, "bounded width only")
+let silentBands = ReferenceCurve(source: referenceReport(0, 4), reference: referenceReport(0.4, 4))
+try check(silentBands.apply(flat, amounts: .init()) == flat, "no compensation for missing bands")
+try check(!MatchAmounts(tone: .nan).valid && !MatchAmounts(stereo: 101).valid, "reject invalid match amounts")
+let matchMax = MatchAmounts(tone: 100, dynamics: 100, stereo: 100)
+adjustable.strength = 200
+try check(referenceCurve.apply(adjustable, amounts: matchMax).effectiveTone.valid, "strong reference limits")
 print("PASS \(checks) checks. Warmth 1 frame, limiter \(PeakLimiter(ceilingDB: -1).latency) frames.")

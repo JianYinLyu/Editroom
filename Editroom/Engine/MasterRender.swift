@@ -88,7 +88,7 @@ enum MasterRender {
         ], commonFormat: .pcmFormatFloat32, interleaved: true)
     }
 
-    private static func write(_ pcm: [Float], to file: AVAudioFile) throws {
+    static func write(_ pcm: [Float], to file: AVAudioFile) throws {
         guard !pcm.isEmpty else { return }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                             frameCapacity: AVAudioFrameCount(pcm.count/2)),
@@ -193,14 +193,20 @@ enum MasterRender {
         throw MasteringError.targetUnreachable
     }
 
-    static func replacingAudio(_ built: BuiltTimeline, with file: RenderFile) throws -> BuiltTimeline {
+    static func replacingAudio(_ built: BuiltTimeline, with file: RenderFile, repeatToEnd: Bool = false) throws -> BuiltTimeline {
         let asset = AVURLAsset(url: file.url)
         guard let sound = asset.tracks(withMediaType: .audio).first,
               let copy = built.composition.mutableCopy() as? AVMutableComposition else { throw MasterFailure.source }
         for track in copy.tracks(withMediaType: .audio) { copy.removeTrack(track) }
         guard let track = copy.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw MasterFailure.source }
-        try track.insertTimeRange(sound.timeRange, of: sound, at: .zero)
+        let length = sound.timeRange.duration
+        guard length.isNumeric, length > .zero else { throw MasterFailure.source }
+        var cursor = CMTime.zero
+        repeat {
+            try track.insertTimeRange(sound.timeRange, of: sound, at: cursor)
+            cursor = cursor + length
+        } while repeatToEnd && cursor.seconds < built.duration
         return BuiltTimeline(composition: copy, videoComposition: built.videoComposition,
                              scrubInstruction: built.scrubInstruction, audioMix: nil, duration: built.duration,
                              signature: built.signature, hasAudio: true)

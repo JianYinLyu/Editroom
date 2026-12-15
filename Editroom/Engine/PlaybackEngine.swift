@@ -65,10 +65,10 @@ final class PlaybackEngine {
     }
 
     /// Use the very same clock and renderer. These gains never enter the project or export.
-    func monitor(_ file: RenderFile?, gain: Float = 1) throws {
-        guard let source = monitorSource, let masterFile else { return }
+    func monitor(_ file: RenderFile?, gain: Float = 1, fallback: BuiltTimeline? = nil, loop: Bool = false) throws {
+        guard let source = monitorSource ?? fallback, let sound = file ?? masterFile else { return }
         if file === auditionFile && gain == auditionGain { return }
-        let bus = try MasterRender.replacingAudio(source, with: file ?? masterFile)
+        let bus = try MasterRender.replacingAudio(source, with: sound, repeatToEnd: loop)
         guard let track = bus.composition.tracks(withMediaType: .audio).first else { throw MasterFailure.source }
         let parameters = AVMutableAudioMixInputParameters(track: track)
         parameters.setVolume(min(1, max(0, gain)), at: .zero)
@@ -83,6 +83,16 @@ final class PlaybackEngine {
                                          signature: monitorRevision)
         ])
         if !isPlaying { scheduleAudioPrime(at: currentTime, delay: 0.04) }
+    }
+
+    func endMonitor(_ model: EditorModel?) throws {
+        if masterFile == nil, auditionFile != nil, let model {
+            // An all-zero match can audition C on an otherwise unprocessed timeline.
+            audioKey = nil
+            rebuild(project: model.project, media: model.media, at: model.playhead, refresh: false, studio: model.audioStudio)
+        } else {
+            try monitor(nil)
+        }
     }
 
     func primaryRender(for key: Int) -> RenderFile? { audioKey == key ? masterFile : nil }

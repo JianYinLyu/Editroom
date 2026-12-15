@@ -607,6 +607,7 @@ enum TrackToken {
 struct Project: Codable, Equatable {
     var mastering: MasterBus?
     var autoTone: AutoToneSnapshot?
+    var referenceMatch: ReferenceMatch?
     var usesMastering: Bool { mastering != nil || audioTracks.contains { $0.processing != nil } }
     var isHDR: Bool { hdr == true }
 

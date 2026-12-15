@@ -68,9 +68,16 @@ struct AudioStudio: View {
     private var key: Int { PlaybackEngine.masterKey(model.project, media: model.media) }
     private var analysisKey: Int {
         let p = model.project
+        if let match = p.referenceMatch, p.usesMastering {
+            var h = Hasher()
+            h.combine(key)
+            h.combine(match.id)
+            return h.finalize()
+        }
         if p.usesMastering { return key }
         var h = Hasher()
         h.combine(key)
+        h.combine(p.referenceMatch?.id)
         h.combine(p.audioTracks)
         h.combine(p.duration)
         for clip in p.clips where clip.kind == .audio { h.combine(clip.eq) }
@@ -176,6 +183,9 @@ private struct StudioTransport: View {
             Picker("Level matched", selection:Binding(get:{monitor.mode},set:{monitor.listen($0)})) {
                 Text("A · Original").tag(StudioMonitor.Listen.original)
                 Text("B · Processed").tag(StudioMonitor.Listen.processed)
+                if monitor.canHearReference {
+                    Text("C · Reference").tag(StudioMonitor.Listen.reference)
+                }
                 Text("Output").tag(StudioMonitor.Listen.normal)
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 .disabled(!monitor.canCompare || monitor.adjusting).help("A/B matches loudness for listening only. Output plays at export level.")
@@ -270,38 +280,12 @@ private struct StudioControls: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                TonePresetMenu(model: model, track: track) { saved.removeAll() }
-                    .disabled(monitor.adjusting)
-                if effects.baseTone == MasteringSettings() {
-                    Text("Choose a tone or adjust a control to enable strength.")
-                        .font(.caption).foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    control("Tone strength", \.strength, 0...200, 100, "%")
-                        .help("Scales tone controls within their limits. Loudness and peak settings stay fixed.")
+                if track == nil {
+                    ReferencePanel(model: model, monitor: monitor)
                 }
-                if track == nil { AutoTonePanel(model: model, monitor: monitor) }
-                HStack {
-                    Text("Tone").font(.headline)
-                    Spacer()
-                    Button("Reset") {
-                        saved.removeAll()
-                        if track == nil { model.mutate { $0.mastering = nil; $0.autoTone = nil } }
-                        else { update { $0 = MasteringSettings() } }
-                    }
+                if track != nil || model.project.referenceMatch == nil {
+                    toneControls
                 }
-                control("Bass", \.bass, -12...12, 3)
-                control("Warmth", \.warmth, -6...6, 2)
-                control("Clarity", \.clarity, -12...12, 3)
-                control("Midrange", \.midDB, -12...12, 3)
-                if effects.midDB != 0 { control("Frequency", \.midHz, 20...20000, 1000, "Hz") }
-                control("Stereo width", \.width, 0...200, 125, "%")
-                Hairline()
-                control("Density", \.density, -6...12, 3)
-                Toggle("Multiband", isOn: Binding(get: { effects.multiband }, set: { enabled in
-                    update { $0.multiband = enabled }
-                })).disabled(effects.density == 0).frame(maxWidth: .infinity, alignment: .leading)
-                control("Reduce harshness", \.harshness, 0...100, 50, "%")
                 if track == nil {
                     Hairline()
                     Picker("Target LUFS", selection: Binding(get: { bus.target }, set: { target in
@@ -319,6 +303,41 @@ private struct StudioControls: View {
                 }
             }.padding(14).controlSize(.small).disabled(channel?.locked == true)
         }
+    }
+
+    @ViewBuilder private var toneControls: some View {
+        TonePresetMenu(model: model, track: track) { saved.removeAll() }
+            .disabled(monitor.adjusting)
+        if effects.baseTone == MasteringSettings() {
+            Text("Choose a tone or adjust a control to enable strength.")
+                .font(.caption).foregroundStyle(Theme.textDim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            control("Tone strength", \.strength, 0...200, 100, "%")
+                .help("Scales tone controls within their limits. Loudness and peak settings stay fixed.")
+        }
+        if track == nil { AutoTonePanel(model: model, monitor: monitor) }
+        HStack {
+            Text("Tone").font(.headline)
+            Spacer()
+            Button("Reset") {
+                saved.removeAll()
+                if track == nil { model.mutate { $0.mastering = nil; $0.autoTone = nil } }
+                else { update { $0 = MasteringSettings() } }
+            }
+        }
+        control("Bass", \.bass, -12...12, 3)
+        control("Warmth", \.warmth, -6...6, 2)
+        control("Clarity", \.clarity, -12...12, 3)
+        control("Midrange", \.midDB, -12...12, 3)
+        if effects.midDB != 0 { control("Frequency", \.midHz, 20...20000, 1000, "Hz") }
+        control("Stereo width", \.width, 0...200, 125, "%")
+        Hairline()
+        control("Density", \.density, -6...12, 3)
+        Toggle("Multiband", isOn: Binding(get: { effects.multiband }, set: { enabled in
+            update { $0.multiband = enabled }
+        })).disabled(effects.density == 0).frame(maxWidth: .infinity, alignment: .leading)
+        control("Reduce harshness", \.harshness, 0...100, 50, "%")
     }
 
     private func control(_ name: LocalizedStringKey, _ path: Parameter, _ range: ClosedRange<Double>,
@@ -358,14 +377,14 @@ struct PeakPicker: View {
     }
 }
 
-private struct StudioSlider: View {
+struct StudioSlider: View {
     let name: LocalizedStringKey
     let value: Double
     let range: ClosedRange<Double>
     let unit: String
     let active: Bool
     let isStrength: Bool
-    let toggle: () -> Void
+    let toggle: (() -> Void)?
     let preview: (Double) -> Void
     let cancel: () -> Void
     let commit: (Double) -> Void
@@ -375,7 +394,7 @@ private struct StudioSlider: View {
     var body: some View {
         VStack(spacing: 2) {
             HStack {
-                if !isStrength && unit != "Hz" {
+                if !isStrength && unit != "Hz", let toggle {
                     Button(action: toggle) {
                         Image(systemName: "power").foregroundStyle(active ? Theme.accent : Theme.textDim)
                     }.buttonStyle(.plain).accessibilityLabel(name)
