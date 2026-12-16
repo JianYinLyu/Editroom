@@ -1,3 +1,4 @@
+import Darwin
 import AVFoundation
 import CoreImage
 import ImageIO
@@ -115,58 +116,60 @@ final class ScrubCache {
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
+        defer { reader.cancelReading() }
         let count = Int((duration * rate).rounded(.up)) + 1
         // Written to disk as they're made (an eleven-minute file is thousands of frames): first room for
         // how many and where each ends, then the frames; the ends go in once they're all known.
-        let partial = file.appendingPathExtension("part")
-        FileManager.default.createFile(atPath: partial.path, contents: nil)
+        // Multiple media stores can build the same URL at once. Keep each writer private
+        // and publish a finished file atomically, without unlinking another writer's result.
+        let partial = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".part")
+        guard FileManager.default.createFile(atPath: partial.path, contents: nil) else { return nil }
+        defer { try? FileManager.default.removeItem(at: partial) }
         guard let handle = try? FileHandle(forWritingTo: partial) else { return nil }
-        defer { try? handle.close() }
         let head = 8 + count * 8
-        try? handle.write(contentsOf: Data(count: head))
         var ends: [UInt64] = []
         var size = UInt64(0)
         var last: Data?
-        func put(_ frame: Data) {
-            try? handle.write(contentsOf: frame)
+        func put(_ frame: Data) throws {
+            try handle.write(contentsOf: frame)
             size += UInt64(frame.count)
             ends.append(size)
             last = frame
         }
-        while ends.count < count, let sample = output.copyNextSampleBuffer() {
-            // Yield hardware decoder + HEIC encoder immediately when playback starts.
-            if PlaybackGate.isPlaying { await PlaybackGate.waitUntilIdle() }
-            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-            let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-            // Encode this frame at most ONCE even when VFR / low-fps footage spans multiple 1/12s slots.
-            var encoded: Data?
-            while ends.count < count, Double(ends.count) / rate <= t + 0.5 / rate {
-                if encoded == nil {
-                    guard let frame = autoreleasepool(invoking: { encode(buffer, alpha: alpha) }) else {
-                        try? FileManager.default.removeItem(at: partial)
-                        return nil
+        do {
+            try handle.write(contentsOf: Data(count: head))
+            while ends.count < count, let sample = output.copyNextSampleBuffer() {
+                // Yield hardware decoder + HEIC encoder immediately when playback starts.
+                if PlaybackGate.isPlaying { await PlaybackGate.waitUntilIdle() }
+                guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+                let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                // Encode this frame at most ONCE even when VFR / low-fps footage spans multiple 1/12s slots.
+                var encoded: Data?
+                while ends.count < count, Double(ends.count) / rate <= t + 0.5 / rate {
+                    if encoded == nil {
+                        guard let frame = autoreleasepool(invoking: { encode(buffer, alpha: alpha) }) else {
+                            return nil
+                        }
+                        encoded = frame
                     }
-                    encoded = frame
+                    try put(encoded!)
                 }
-                put(encoded!)
             }
-        }
-        reader.cancelReading()
-        guard let end = last else {
-            try? FileManager.default.removeItem(at: partial)
+            guard reader.status != .failed, reader.status != .cancelled, let end = last else { return nil }
+            // The end of the file: the last frame stands in.
+            while ends.count < count { try put(end) }
+            var header = Data()
+            var n = UInt64(count)
+            header.append(Data(bytes: &n, count: 8))
+            for var e in ends { header.append(Data(bytes: &e, count: 8)) }
+            try handle.seek(toOffset: 0)
+            try handle.write(contentsOf: header)
+            try handle.close()
+        } catch {
+            try? handle.close()
             return nil
         }
-        // The end of the file: the last frame stands in.
-        while ends.count < count { put(end) }
-        var header = Data()
-        var n = UInt64(count)
-        header.append(Data(bytes: &n, count: 8))
-        for var e in ends { header.append(Data(bytes: &e, count: 8)) }
-        try? handle.seek(toOffset: 0)
-        try? handle.write(contentsOf: header)
-        try? handle.close()
-        try? FileManager.default.removeItem(at: file)
-        guard (try? FileManager.default.moveItem(at: partial, to: file)) != nil else { return nil }
+        guard rename(partial.path, file.path) == 0 else { return nil }
         trim()
         return load(file)
     }

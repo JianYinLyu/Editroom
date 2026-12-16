@@ -86,6 +86,11 @@ enum SelfTest {
         let mediaDir = URL(fileURLWithPath: args[i + 1])
         let outDir = URL(fileURLWithPath: args[i + 2])
         Task { @MainActor in
+            if ProcessInfo.processInfo.environment["THEONE_SCRUB_TEST"] == "1" {
+                let ok = await alphaCheck(outDir, concurrent: true)
+                log(ok ? "SCRUB OK" : "SCRUB FAIL")
+                exit(ok ? 0 : 1)
+            }
             if ProcessInfo.processInfo.environment["THEONE_P6"] == "1" {
                 do {
                     try await masteringChecks(mediaDir, outDir)
@@ -372,7 +377,7 @@ enum SelfTest {
 
     /// Transparent footage (ProRes 4444, HEVC with alpha) over a blue solid keeps the blue showing through, in
     /// playback, scrubbing and export; opaque HEVC is the control. Columns: clear, half, then four opaque greys.
-    private static func alphaCheck(_ out: URL) async -> Bool {
+    private static func alphaCheck(_ out: URL, concurrent: Bool = false) async -> Bool {
         var good = true
         for codec in [AVVideoCodecType.proRes4444, .hevcWithAlpha, .hevc] {
             let alpha = codec != .hevc, name = codec.rawValue
@@ -397,6 +402,16 @@ enum SelfTest {
             p.clips = [blue, Clip(trackID: p.videoTracks[1].id, kind: .video, assetID: asset.id, start: 0, duration: 1)]
             check("playback", FormatCheck.frame(p, media: media))
             let size = CGSize(width: 640, height: 360)
+            if concurrent {
+                async let first = ScrubCache.build(url, duration: 1)
+                async let second = ScrubCache.build(url, duration: 1)
+                let stores = await [first, second]
+                let warm = await ScrubCache.build(url, duration: 1)
+                let counts = (stores + [warm]).map { $0?.ranges.count ?? 0 }
+                let valid = counts.allSatisfy { $0 == 13 }
+                log("CACHE \(valid ? "OK" : "FAIL") \(name) cold/cold/warm=\(counts)")
+                good = good && valid
+            }
             if let store = await ScrubCache.build(url, duration: 1), let range = store.ranges.first,
                let image = CIImage(data: store.data.subdata(in: range), options: [.colorSpace: NSNull()]),
                let built = CompositionBuilder.build(project: p, media: media, renderSize: size, includeAudio: false),
