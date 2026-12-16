@@ -3,12 +3,13 @@ import AppKit
 import CoreImage
 
 struct BuiltTimeline {
-    let composition: AVComposition
+    var renderFiles: [RenderFile] = []
+    var composition: AVComposition
     let videoComposition: AVVideoComposition
     /// Full-timeline instruction used by `PlaybackEngine.showScrubFrame`, while `videoComposition.instructions`
     /// may be split per time interval so AVFoundation only decodes active video tracks.
     let scrubInstruction: TimelineInstruction
-    let audioMix: AVAudioMix?
+    var audioMix: AVAudioMix?
     let duration: Double
     let signature: Int
     let hasAudio: Bool

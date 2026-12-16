@@ -207,6 +207,14 @@ struct ExportSheet: View {
                     }
                 }
                 if !isVideo || settings.includeAudio {
+                    if OfflineTimeline.needsRender(settings.output(model.project)) {
+                        row("Mode") {
+                            Toggle("Repeatable audio (beta)", isOn: $settings.repeatableAudio)
+                                .toggleStyle(.checkbox)
+                                .font(.system(size: 11.5))
+                                .help("Uses extra disk space. Retimed audio and fades may sound different from the preview.")
+                        }
+                    }
                     row("True peak") {
                         PeakPicker(model: model) {
                             settings.prioritizeTarget = false

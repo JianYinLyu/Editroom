@@ -57,6 +57,7 @@
 
 - [x] 建立 1、4、8 軌純音訊及影音測試。量測冷準備、快取、播放、跳轉、CPU、RSS、匯出及檔案音畫偏移。結果見 [P6 報告](../Mastering/Reports/P6.md)。
 - [x] 測定限幅後的響度反應並修正校準。[P6 複測紀錄](../Mastering/Reports/P6-followup.md)涵蓋 WAV、MP4、取消與不可達目標。
+- [x] [P6.2 固定音訊渲染測試版](../Mastering/Reports/P6.2.md)三種取樣率各六組 WAV 重跑一致。預設關閉，仍待實際素材聽感與舊版相容性驗收。
 - [ ] 四份舊匯出檔的差異已在獨立讀取階段重現，跨次 PCM 一致性、實際聽感與變速定位仍需驗收。
 
 - [x] 擴充 [SelfTest](../Editroom/App/SelfTest.swift) 與 [EqualizerSelfTest](../Editroom/App/EqualizerSelfTest.swift)。沿用應用程式執行檔的 `--selftest <mediaDir> <outDir>` 入口，以隔離輸出目錄保留每輪報告。

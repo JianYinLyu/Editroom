@@ -542,17 +542,21 @@ enum SelfTest {
 
         var ok = true
         var s = ExportSettings()
-        ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_h264.mp4")) && ok
-        s.codec = .hevc
-        s.quality = .web
-        s.height = 2160
-        ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_hevc_4k_web.mp4")) && ok
-        s = ExportSettings()
-        s.includeAudio = false
-        s.height = 360
-        ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_noaudio.mp4")) && ok
-        s = ExportSettings()
+        let pcmOnly = ProcessInfo.processInfo.environment["THEONE_PCM_TEST"] == "1"
+        if !pcmOnly {
+            ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_h264.mp4")) && ok
+            s.codec = .hevc
+            s.quality = .web
+            s.height = 2160
+            ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_hevc_4k_web.mp4")) && ok
+            s = ExportSettings()
+            s.includeAudio = false
+            s.height = 360
+            ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_noaudio.mp4")) && ok
+            s = ExportSettings()
+        }
         s.format = .wav
+        s.repeatableAudio = pcmOnly
         ok = await export(project, media, s, to: outDir.appendingPathComponent("edit.wav")) && ok
 
         // Gain check: a lone tone at +6 dB and at 0 dB.
@@ -607,6 +611,22 @@ enum SelfTest {
                     ok = await export(p, media, s, to: url) && ok
                 }
             }
+        }
+        if pcmOnly {
+            var ducked = project
+            ducked.audioTracks[1].duckUnder = a1
+            ducked.audioTracks[1].duckDB = -18
+            ok = await export(ducked, media, s, to: outDir.appendingPathComponent("ducked.wav")) && ok
+            var fixed = ducked
+            fixed.clips.removeAll { $0.linkID == l2 }
+            ok = await export(fixed, media, s, to: outDir.appendingPathComponent("fixed.wav")) && ok
+            s.loudness = -14
+            ok = await export(project, media, s, to: outDir.appendingPathComponent("loud_14.wav")) && ok
+            var mastered = project
+            mastered.mastering = MasterBus(target: -14)
+            ok = await export(mastered, media, s, to: outDir.appendingPathComponent("master.wav")) && ok
+            log(ok ? "PCM OK" : "PCM FAIL")
+            return
         }
         // Voice Isolation on speech with hiss and hum under it (f_speech.wav): its three sounds are made as long as the file
         // and in time with it, and an enhanced export takes the noise out between words and keeps the speech's level.

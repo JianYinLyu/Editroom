@@ -18,6 +18,7 @@ struct ExportSettings: Equatable {
     var loudness: Double?
     var wavDepth = WAVDepth.pcm24
     var prioritizeTarget = false
+    var repeatableAudio = false
     /// The output's shape. Anything but the sequence's own crops the picture to fit.
     var shape = Shape.original
     /// Which part of the picture to keep when cropping, as the crop's centre (0...1 across and down).
@@ -173,15 +174,21 @@ final class Exporter: ObservableObject {
             defer { masterTask = nil; job = nil; Upscaler.shared.purge() }
             do {
                 let source: RenderFile
+                let offline = settings.repeatableAudio && OfflineTimeline.needsRender(project)
                 if !project.usesMastering, let target = settings.loudness {
                     // Capture retimed audio once. Measuring and writing separate AVAssetReader
                     // runs can produce different samples when pitch preservation is active.
                     let limit = Self.ceiling(settings)
                     let work = Task.detached(priority: .userInitiated) {
-                        try MasterRender.normalizedMix(built, target: target, limit: limit)
+                        let timeline = offline ? try OfflineTimeline.render(built) : built
+                        return try MasterRender.normalizedMix(timeline, target: target, limit: limit)
                     }
                     source = try await withTaskCancellationHandler(operation: { try await work.value },
                                                                     onCancel: { work.cancel() })
+                } else if offline {
+                    // Do not reuse or replace the standard preview's master cache.
+                    let timeline = try await OfflineTimeline.prepare(built)
+                    source = try await MasterRender.prepare(timeline, plan: plan)
                 } else {
                     source = try await media.masterCache.prepare(built, key: key, plan: plan)
                 }
@@ -247,10 +254,28 @@ final class Exporter: ObservableObject {
             state = .failed("There's no audio on the timeline.")
             return
         }
+        if settings.repeatableAudio && built.hasAudio && OfflineTimeline.needsRender(project) {
+            state = .running
+            masterTask = Task {
+                defer { masterTask = nil }
+                do {
+                    let ready = try await OfflineTimeline.prepare(built)
+                    try Task.checkCancellation()
+                    launch(ready, settings: settings, size: size, fps: project.fps, url: url)
+                } catch {
+                    state = Task.isCancelled ? .idle : .failed(error.localizedDescription)
+                }
+            }
+        } else {
+            launch(built, settings: settings, size: size, fps: project.fps, url: url)
+        }
+    }
+
+    private func launch(_ built: BuiltTimeline, settings: ExportSettings, size: CGSize, fps: Double, url: URL) {
         // An equalizer can lift peaks past full, so sound that goes through one always goes through the limiter too.
         let limit = built.usesEqualizer ? Self.ceiling(settings) : nil
         do {
-            let job = try ExportJob(built: built, settings: settings, size: size, fps: project.fps, url: url, limitDB: limit)
+            let job = try ExportJob(built: built, settings: settings, size: size, fps: fps, url: url, limitDB: limit)
             self.job = job
             state = .running
             job.run(progress: { [weak self] p in
@@ -401,6 +426,7 @@ final class ExportJob {
     struct Cancelled: Error {}
 
     private let reader: AVAssetReader
+    private let renderFiles: [RenderFile]
     private let writer: AVAssetWriter
     private var pairs: [(AVAssetReaderOutput, AVAssetWriterInput)] = []
     private let duration: Double
@@ -481,6 +507,7 @@ final class ExportJob {
     }
 
     init(built: BuiltTimeline, settings: ExportSettings, size: CGSize, fps: Double, url: URL, limitDB: Double? = nil) throws {
+        renderFiles = built.renderFiles
         self.url = url
         duration = built.duration
         try? FileManager.default.removeItem(at: url)

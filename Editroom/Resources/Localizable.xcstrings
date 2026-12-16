@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Uses extra disk space. Retimed audio and fades may sound different from the preview.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需額外暫存空間。變速與淡化的聲音可能和預覽不同。"
+          }
+        }
+      }
+    },
+    "Repeatable audio (beta)": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定音訊渲染（測試版）"
+          }
+        }
+      }
+    },
     "Batch mastering": {
       "localizations": {
         "zh-Hant": {

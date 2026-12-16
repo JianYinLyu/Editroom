@@ -72,6 +72,7 @@
 - [x] [P6 首輪量測](Mastering/Reports/P6.md)完成。固定速度舊版 PCM 差分通過，三組素材各五輪結果一致，影音匯出最大絕對偏差 0.21 ms。
 - [x] [P6 突發音校準複測](Mastering/Reports/P6-followup.md)通過。舊路徑 WAV／MP4 均量到 −14.00 LUFS，超出限制或取消時不取代原檔。
 - [x] [P6.1 影片拖曳預覽](Mastering/Reports/P6-followup.md)修正快取並行寫入衝突。透明 HEVC、一般 HEVC 與 ProRes 4444 通過十輪並行檢查和完整自測。
+- [x] [P6.2 固定音訊渲染測試版](Mastering/Reports/P6.2.md)三種取樣率各六組 WAV 重跑一致。預設關閉，仍待實際素材聽感與舊版相容性驗收。
 - [ ] [P6 變速與交叉淡化差異](Mastering/Reports/P6-followup.md)可在獨立 AVFoundation 讀取器重現。保留跨次 PCM 差分，另驗證固定速度閃避的微小差異，未結案前暫緩發版。
 
 - [x] 用含安靜前奏曲與高能量主打曲的同一組素材測試兩種模式。專輯模式須保留曲間預期的響度差異，避免逐曲強制校準到相同 LUFS。驗證單曲微調與失敗項目重試不會覆寫其他曲目的設定或已完成的檔案。
