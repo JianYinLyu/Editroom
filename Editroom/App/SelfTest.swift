@@ -86,6 +86,16 @@ enum SelfTest {
         let mediaDir = URL(fileURLWithPath: args[i + 1])
         let outDir = URL(fileURLWithPath: args[i + 2])
         Task { @MainActor in
+            if ProcessInfo.processInfo.environment["THEONE_P6"] == "1" {
+                do {
+                    try await masteringChecks(mediaDir, outDir)
+                    log("P6 OK")
+                    exit(0)
+                } catch {
+                    log("P6 FAIL \(error)")
+                    exit(1)
+                }
+            }
             await run(mediaDir: mediaDir, outDir: outDir)
             exit(0)
         }
@@ -2486,7 +2496,8 @@ enum SelfTest {
             defaults.set("", forKey: Transcripts.languageKey)
             let auto = await Transcripts.resolve()
             if let before { defaults.set(before, forKey: Transcripts.languageKey) } else { defaults.removeObject(forKey: Transcripts.languageKey) }
-            let unsupported = vi.locale == nil && vi.name.lowercased().contains("vietnam")
+            let vietnamese = Locale.current.localizedString(forLanguageCode: "vi") ?? "vi_VN"
+            let unsupported = vi.locale == nil && vi.name == vietnamese
             let spanish = es.locale?.language.languageCode?.identifier == "es"
             let automatic = auto.locale != nil
             log("SPEECH LANGUAGE \(unsupported && spanish && automatic ? "OK" : "FAIL") unsupported=\(unsupported) (\(vi.name)) spanish=\(spanish) (\(es.locale?.identifier ?? "-")) automatic=\(automatic) (\(auto.locale?.identifier ?? "-"))")

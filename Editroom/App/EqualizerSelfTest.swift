@@ -36,7 +36,14 @@ extension SelfTest {
         let before = loudness(project), with = loudness(phoned)
         let exported = before != nil && with != nil && with! < before! - 3
 
-        let good = filtered && saved && exported
+        // A legacy clip without EQ must remain bit-identical even after a filtered block.
+        var bypass = tone
+        bypass.withUnsafeMutableBufferPointer {
+            filter.process($0.baseAddress!, frames: n, channels: 2, rate: rate, at: 1, spans: [])
+        }
+        let unchanged = bypass == tone
+        log("EQ BYPASS \(unchanged ? "OK" : "FAIL")")
+        let good = filtered && saved && exported && unchanged
         log("EQUALIZER \(good ? "OK" : "FAIL") filtered=\(filtered) (\(String(format: "%.2f", inside)) dB, after \(String(format: "%.2f", after))) saved=\(saved) exported=\(exported) \(before.map { String(format: "%.1f", $0) } ?? "-") → \(with.map { String(format: "%.1f", $0) } ?? "-") LUFS")
         return good
     }

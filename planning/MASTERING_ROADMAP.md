@@ -2,7 +2,7 @@
 
 2026-12-15 · [技術規格與驗收矩陣](MASTERING_SPEC.md) · [待辦](../TODO.md)
 
-**目前進度**　11 項產品決策已記錄。[P1 合成基準與離線核心](../Mastering/Reports/P1.md)已完成首輪測試，已試聽一首歌曲。暫緩追加舊版 Super 原音量對照與調音，保留後續技術驗收。[P2 兩軌整合](../Mastering/Reports/P2.md)已完成首輪測試，響度量測差異及實機同步尚待驗收。[P3 工作室](../Mastering/Reports/P3.md)介面與即時調音已通過使用者實測，跨螢幕音畫同步待測。[P4 一鍵自動調音](../Mastering/Reports/P4.md)已通過使用者實測，音色預設庫已通過整合測試，參考曲匹配已通過使用者試聽。[P5 批次與專輯](../Mastering/Reports/P5.md)已通過使用者試聽、批次匯出與成品回放測試，專輯驗收容差待確認。P6 未開始。階段交付供內部驗證，不代表個別公開版本。
+**目前進度**　11 項產品決策已記錄。[P1 合成基準與離線核心](../Mastering/Reports/P1.md)已完成首輪測試，已試聽一首歌曲。暫緩追加舊版 Super 原音量對照與調音，保留後續技術驗收。[P2 兩軌整合](../Mastering/Reports/P2.md)已完成首輪測試，響度量測差異及實機同步尚待驗收。[P3 工作室](../Mastering/Reports/P3.md)介面與即時調音已通過使用者實測，跨螢幕音畫同步待測。[P4 一鍵自動調音](../Mastering/Reports/P4.md)已通過使用者實測，音色預設庫已通過整合測試，參考曲匹配已通過使用者試聽。[P5 批次與專輯](../Mastering/Reports/P5.md)已通過使用者試聽、批次匯出與成品回放測試，專輯驗收容差待確認。[P6 首輪效能與發版驗收](../Mastering/Reports/P6.md)已完成量測。舊路徑輸出差異、實機同步與未測項目尚未結案，暫緩發版。階段交付供內部驗證，不代表個別公開版本。
 
 ## 開發順序與依賴
 
@@ -55,7 +55,10 @@
 
 ## P6　驗收與回歸（全項）
 
-- [ ] 擴充 [SelfTest](../Editroom/App/SelfTest.swift) 與 [EqualizerSelfTest](../Editroom/App/EqualizerSelfTest.swift)。沿用應用程式執行檔的 `--selftest <mediaDir> <outDir>` 入口，以隔離輸出目錄保留每輪報告。
+- [x] 建立 1、4、8 軌純音訊及影音測試。量測冷準備、快取、播放、跳轉、CPU、RSS、匯出及檔案音畫偏移。結果見 [P6 報告](../Mastering/Reports/P6.md)。
+- [ ] 定位四份舊匯出檔的差異及突發音偏離目標的原因，保留舊版對照重跑。
+
+- [x] 擴充 [SelfTest](../Editroom/App/SelfTest.swift) 與 [EqualizerSelfTest](../Editroom/App/EqualizerSelfTest.swift)。沿用應用程式執行檔的 `--selftest <mediaDir> <outDir>` 入口，以隔離輸出目錄保留每輪報告。
 - [ ] 建議以 1、4、8 軌，分別測純音訊與含影片、冷啟與快取命中、連續播放及快速跳轉。記錄機型、OS、輸出裝置、CPU、記憶體、快取用量、掉音、操作延遲及匯出耗時。對照 P1 原版和 P2 首次整合的數據。
 - [ ] 用新舊專案覆測全部 T01–T12。每項保存版本、輸入、重現方式、期望、實測、是否通過與缺陷連結。對超峰、檔案破壞、舊專案靜默改音及同步超差，修正後重跑受影響路徑。
 - [ ] 匯總盲聽結果、未決項目及回退演練。發版、打包、推送與部署另行處理。
