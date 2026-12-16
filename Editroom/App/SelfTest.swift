@@ -466,6 +466,55 @@ enum SelfTest {
         return false
     }
 
+    /// Use a fresh asset path so the export begins before waveform publication.
+    private static func exportEdges(_ project: Project, _ media: MediaStore, _ out: URL) async -> Bool {
+        guard let voice = project.assets.first(where: { $0.kind == .audio }),
+              let bed = project.assets.first(where: { $0.kind == .video && $0.hasAudio }) else { return false }
+        let copy = out.appendingPathComponent("fresh.wav")
+        do { try FileManager.default.copyItem(at: URL(fileURLWithPath: voice.path), to: copy) }
+        catch { return false }
+        guard let fresh = await media.importFile(copy) else { return false }
+        var p = Project()
+        p.assets = [fresh, bed]
+        let first = p.audioTracks[0].id, second = p.audioTracks[1].id
+        p.clips = [Clip(trackID: first, kind: .audio, assetID: fresh.id, start: 1, duration: 2),
+                   Clip(trackID: second, kind: .audio, assetID: bed.id, start: 0, duration: 4)]
+        p.audioTracks[1].duckUnder = first
+        p.audioTracks[1].duckDB = -12
+        var settings = ExportSettings()
+        settings.format = .wav
+        guard media.waveform(p.clips[0]) == nil,
+              await export(p, media, settings, to: out.appendingPathComponent("cold.wav")),
+              media.waveform(p.clips[0]) != nil,
+              await export(p, media, settings, to: out.appendingPathComponent("warm.wav")) else { return false }
+        log("DUCK READY cold and warm")
+        // A missing sidechain must not overwrite an existing output or silently skip ducking.
+        media.forget(fresh.id)
+        let sentinel = out.appendingPathComponent("existing.wav")
+        let marker = Data("keep".utf8)
+        do { try marker.write(to: sentinel) } catch { return false }
+        let unavailable = Exporter()
+        unavailable.start(project: p, media: media, settings: settings, url: sentinel)
+        while unavailable.state == .running { try? await Task.sleep(nanoseconds: 10_000_000) }
+        guard case .failed = unavailable.state, (try? Data(contentsOf: sentinel)) == marker else { return false }
+
+        var range = project
+        range.inPoint = 1
+        range.outPoint = 2.5
+        settings.rangeOnly = true
+        settings.height = 360
+        for name in ["range.wav", "range.mp4", "eq.wav", "eq.mp4"] {
+            settings.format = name.hasSuffix(".wav") ? .wav : .mp4
+            if name.hasPrefix("eq") {
+                for i in range.clips.indices where range.clips[i].kind == .audio {
+                    range.clips[i].eq = Equalizer(1, -2, 1)
+                }
+            }
+            guard await export(range, media, settings, to: out.appendingPathComponent(name)) else { return false }
+        }
+        return true
+    }
+
     static func run(mediaDir: URL, outDir: URL) async {
         await BaseVideo.load()
         log("base track: \(BaseVideo.track != nil)")
@@ -542,6 +591,11 @@ enum SelfTest {
 
         var ok = true
         var s = ExportSettings()
+        if ProcessInfo.processInfo.environment["THEONE_EDGE_TEST"] == "1" {
+            let passed = await exportEdges(project, media, outDir)
+            log(passed ? "EDGE OK" : "EDGE FAIL")
+            return
+        }
         let pcmOnly = ProcessInfo.processInfo.environment["THEONE_PCM_TEST"] == "1"
         if !pcmOnly {
             ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_h264.mp4")) && ok
@@ -2670,8 +2724,9 @@ enum SelfTest {
             old?["markers"] = nil
             let opensOld = old.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(Project.self, from: $0) } != nil
             let snaps = p.snapTargets(excluding: []).contains(1.2)
-            let good = abs(length - 1.5) < 0.06 && kept && opensOld && snaps
-            log("RANGE \(good ? "OK" : "FAIL") length=\(length) kept=\(kept) opensOld=\(opensOld) snaps=\(snaps)")
+            let audioEnd = (try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first?.load(.timeRange).end.seconds) ?? 0
+            let good = abs(length - 1.5) < 0.06 && abs(audioEnd - 1.5) <= 1.0 / 48000 && kept && opensOld && snaps
+            log("RANGE \(good ? "OK" : "FAIL") length=\(length) audioEnd=\(audioEnd) kept=\(kept) opensOld=\(opensOld) snaps=\(snaps)")
             ok = ok && good
         }
         // Sticky trims: a left edge counts as attached at time zero or against a clip, not in the open.

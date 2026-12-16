@@ -262,6 +262,13 @@ final class EditorModel: ObservableObject {
         media.onStillLoaded = { [weak self] in self?.setNeedsRebuild() }
         media.onReverseReady = { [weak self] in self?.setNeedsRebuild() }
         media.onEnhanceReady = { [weak self] in self?.setNeedsRebuild() }
+        media.onWaveformReady = { [weak self] id in
+            guard let self, self.project.audioTracks.contains(where: { $0.duckUnder != nil }) else { return }
+            let sources = Set(self.project.audioTracks.compactMap(\.duckUnder))
+            if self.project.clips.contains(where: { $0.assetID == id && sources.contains($0.trackID) }) {
+                self.setNeedsRebuild()
+            }
+        }
         Task {
             await BaseVideo.load()
             self.setNeedsRebuild()

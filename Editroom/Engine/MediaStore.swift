@@ -96,7 +96,8 @@ final class MediaStore: ObservableObject {
     private var thumbs: [ThumbKey: CGImage] = [:]
     private var pendingThumbs = Set<ThumbKey>()
     private var stills: [UUID: CGImage] = [:]
-    private var waveformJobs = Set<UUID>()
+    private var waveformJobs: [UUID: Task<Void, Never>] = [:]
+    var onWaveformReady: ((UUID) -> Void)?
     private var reversedWaveforms: [UUID: Waveform] = [:]
     private var reverseJobs: [UUID: Task<Void, Never>] = [:]
     private var enhanceJobs: [UUID: Task<Void, Never>] = [:]
@@ -308,7 +309,7 @@ final class MediaStore: ObservableObject {
         thumbs = thumbs.filter { $0.key.asset != id }
         pendingThumbs = pendingThumbs.filter { $0.asset != id }
         scrubFrames = scrubFrames.filter { $0.key.asset != id }
-        waveformJobs.remove(id)
+        waveformJobs[id] = nil
         stamps[id] = nil
         strips.forget(id)
         scrubCache.forget(id)
@@ -647,11 +648,35 @@ final class MediaStore: ObservableObject {
         return r
     }
 
+    /// Only the audible sidechain sources affect the ducking envelope.
+    func missingDuckingWaveforms(for project: Project) -> Set<UUID> {
+        let sources = Set(project.audioTracks.filter { project.isAudible($0) }.compactMap(\.duckUnder))
+        guard !sources.isEmpty else { return [] }
+        let active = Set(project.audioTracks.filter { sources.contains($0.id) && project.isAudible($0) }.map(\.id))
+        return Set(project.clips.compactMap { clip in
+            guard clip.kind == .audio, active.contains(clip.trackID), let id = clip.assetID,
+                  waveforms[id]?.peaks.isEmpty != false else { return nil }
+            return id
+        })
+    }
+
+    /// Join the import jobs rather than reading the same files a second time.
+    func prepareDucking(_ ids: Set<UUID>) async -> Bool {
+        for id in ids {
+            guard let runtime = runtimes[id], runtime.audioTrack != nil else { return false }
+            if waveforms[id] == nil {
+                makeWaveform(id, runtime)
+                await waveformJobs[id]?.value
+            }
+            guard runtimes[id] === runtime, waveforms[id]?.peaks.isEmpty == false else { return false }
+        }
+        return true
+    }
+
     private func makeWaveform(_ id: UUID, _ rt: MediaRuntime) {
-        guard let track = rt.audioTrack, !waveformJobs.contains(id) else { return }
-        waveformJobs.insert(id)
+        guard let track = rt.audioTrack, waveformJobs[id] == nil else { return }
         let asset = rt.asset
-        Task.detached(priority: .userInitiated) {
+        waveformJobs[id] = Task.detached(priority: .userInitiated) { [weak self] in
             // Made once per file and kept on disk, so reopening a project shows waveforms at once.
             let cache = WaveformReader.cacheURL(for: asset.url)
             var wf = WaveformReader.load(cache)
@@ -659,11 +684,15 @@ final class MediaStore: ObservableObject {
                 wf = await BlockingWork.run { WaveformReader.read(asset: asset, track: track) }
                 if let wf { WaveformReader.save(wf, to: cache) }
             }
-            await MainActor.run { [weak self] in
+            await MainActor.run { [weak self, wf] in
                 // (Not from a file that has since been opened again.)
                 guard let self, self.runtimes[id] === rt else { return }
-                self.waveformJobs.remove(id)
-                if let wf { self.waveforms[id] = wf; self.reversedWaveforms[id] = nil }
+                self.waveformJobs[id] = nil
+                if let wf {
+                    self.waveforms[id] = wf
+                    self.reversedWaveforms[id] = nil
+                    self.onWaveformReady?(id)
+                }
                 self.notifyVisual()
             }
         }

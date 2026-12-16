@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Could not analyze the audio needed for ducking.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法分析自動閃避所需的前景音訊，已停止匯出。"
+          }
+        }
+      }
+    },
     "Uses extra disk space. Retimed audio and fades may sound different from the preview.": {
       "localizations": {
         "zh-Hant": {

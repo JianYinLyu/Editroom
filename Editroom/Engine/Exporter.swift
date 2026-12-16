@@ -133,11 +133,18 @@ final class Exporter: ObservableObject {
             }
             return
         }
-        if media.needsReversedAudio(project) || media.needsEnhancedAudio(project) {
-            // Reversed or enhanced clips' sound is still being made: wait for it first.
+        let wantsAudio = settings.format == .wav || settings.includeAudio
+        let missing = wantsAudio ? media.missingDuckingWaveforms(for: project) : []
+        if !missing.isEmpty || media.needsReversedAudio(project) || media.needsEnhancedAudio(project) {
             state = .running
             measuringCancelled = false
             Task {
+                let ready = await media.prepareDucking(missing)
+                guard !measuringCancelled else { state = .idle; return }
+                guard ready else {
+                    state = .failed(String(localized: "Could not analyze the audio needed for ducking."))
+                    return
+                }
                 await media.prepareReversedAudio(for: project)
                 await media.prepareEnhancedAudio(for: project)
                 guard !measuringCancelled else { state = .idle; return }
@@ -146,7 +153,6 @@ final class Exporter: ObservableObject {
             }
             return
         }
-        let wantsAudio = settings.format == .wav || settings.includeAudio
         if wantsAudio && (project.usesMastering || settings.loudness != nil) {
             beginMaster(project, media: media, settings: settings, url: url)
             return
@@ -430,6 +436,8 @@ final class ExportJob {
     private let writer: AVAssetWriter
     private var pairs: [(AVAssetReaderOutput, AVAssetWriterInput)] = []
     private let duration: Double
+    private let rangeFrames: Int64?
+    private var rangeError: Error?
     private let url: URL
     /// An HDR project's export: frames are HLG in Rec.2020.
     private var hdr = false
@@ -506,10 +514,34 @@ final class ExportJob {
         return sample
     }
 
+    /// Pitch preservation can emit a final block past the selected out point.
+    /// Bound PCM before encoding, including the limiter tail. Drain excess reader
+    /// blocks without writing them so video can still finish on the shared reader.
+    private func appendAudio(_ sample: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
+        guard let rangeFrames else { return input.append(sample) }
+        let start = CMTimeConvertScale(sample.presentationTimeStamp, timescale: 48000, method: .roundHalfAwayFromZero)
+        guard start.isNumeric, start.value >= 0 else {
+            rangeError = MasterFailure.source
+            return false
+        }
+        let available = rangeFrames - start.value
+        guard available > 0 else { return true }
+        guard available < sample.numSamples else { return input.append(sample) }
+        var prefix: CMSampleBuffer?
+        let status = CMSampleBufferCopySampleBufferForRange(allocator: nil, sampleBuffer: sample,
+            sampleRange: CFRange(location: 0, length: Int(available)), sampleBufferOut: &prefix)
+        guard status == noErr, let prefix else {
+            rangeError = NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+            return false
+        }
+        return input.append(prefix)
+    }
+
     init(built: BuiltTimeline, settings: ExportSettings, size: CGSize, fps: Double, url: URL, limitDB: Double? = nil) throws {
         renderFiles = built.renderFiles
         self.url = url
         duration = built.duration
+        rangeFrames = settings.rangeOnly ? Int64((built.duration * 48000).rounded()) : nil
         try? FileManager.default.removeItem(at: url)
         let wav = settings.format == .wav
         reader = try AVAssetReader(asset: built.composition)
@@ -746,7 +778,7 @@ final class ExportJob {
                         if let t = tail {
                             tail = nil
                             tailDone = true
-                            if !busy[index].withLock({ input.append(t) }) || stopped() { finishTrack(); return false }
+                            if !busy[index].withLock({ self.appendAudio(t, to: input) }) || stopped() { finishTrack(); return false }
                             touch()
                             return true
                         }
@@ -789,7 +821,7 @@ final class ExportJob {
                         if let frame = CMSampleBufferGetImageBuffer(sample) {
                             TimelineCompositor.tag(frame, hdr: self.hdr)
                         }
-                        if !busy[index].withLock({ input.append(sample) }) || stopped() {
+                        if !busy[index].withLock({ input.mediaType == .audio ? self.appendAudio(sample, to: input) : input.append(sample) }) || stopped() {
                             finishTrack()
                             return false
                         }
@@ -820,6 +852,9 @@ final class ExportJob {
                 writer.cancelWriting()
                 try? FileManager.default.removeItem(at: url)
                 finish(Cancelled())
+            } else if let rangeError {
+                writer.cancelWriting()
+                finish(rangeError)
             } else if reader.status == .failed {
                 writer.cancelWriting()
                 finish(reader.error ?? Cancelled())
