@@ -22,6 +22,11 @@ final class ScrubCache {
     struct Store {
         let data: Data
         let ranges: [Range<Int>]
+
+        /// Read the cached values in Rec.709 without a second colour conversion.
+        func image(at index: Int) -> CIImage? {
+            CIImage(data: data.subdata(in: ranges[index]), options: [.colorSpace: NSNull()])
+        }
     }
     private var frames: [UUID: Store] = [:]
     private var lastImage: (id: UUID, index: Int, image: CIImage)?
@@ -47,7 +52,7 @@ final class ScrubCache {
         let i = min(f.ranges.count - 1, max(0, Int((time * Self.rate).rounded())))
         if let last = lastImage, last.id == id, last.index == i { return last.image }
         // Its values as they are (Rec.709, like the player's frames), not colour-matched on the way in.
-        guard let img = CIImage(data: f.data.subdata(in: f.ranges[i]), options: [.colorSpace: NSNull()]) else { return nil }
+        guard let img = f.image(at: i) else { return nil }
         lastImage = (id, i, img)
         return img
     }

@@ -386,6 +386,7 @@ enum SelfTest {
                 let worst = pixels.flatMap { px in px.count == want.count
                     ? zip(px, want).map { max(abs($0.0 - $1.0), abs($0.1 - $1.1), abs($0.2 - $1.2)) }.max() : nil } ?? 999
                 log("ALPHA \(worst <= 16 ? "OK" : "FAIL") \(name) \(label) error=\(worst)")
+                if worst > 16 { log("ALPHA PIXELS \(name) \(label) actual=\(String(describing: pixels)) expected=\(want)") }
                 good = good && worst <= 16
             }
             let url = out.appendingPathComponent("alpha-\(name).mov")
@@ -412,12 +413,22 @@ enum SelfTest {
                 log("CACHE \(valid ? "OK" : "FAIL") \(name) cold/cold/warm=\(counts)")
                 good = good && valid
             }
-            if let store = await ScrubCache.build(url, duration: 1), let range = store.ranges.first,
-               let image = CIImage(data: store.data.subdata(in: range), options: [.colorSpace: NSNull()]),
-               let built = CompositionBuilder.build(project: p, media: media, renderSize: size, includeAudio: false),
-               let cg = TimelineCompositor.context.createCGImage(TimelineCompositor.compose(built.scrubInstruction, at: 0.5, output: size) { _, _ in image },
-                                                                 from: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) {
-                check("scrub", FormatCheck.sample(cg))
+            if let store = await ScrubCache.build(url, duration: 1),
+               let built = CompositionBuilder.build(project: p, media: media, renderSize: size, includeAudio: false) {
+                let times = [0.001, 0.5, 0.999]
+                for time in times {
+                    let index = min(store.ranges.count - 1, Int((time * ScrubCache.rate).rounded()))
+                    guard let image = store.image(at: index) else { check("scrub", nil); continue }
+                    let frame = TimelineCompositor.compose(built.scrubInstruction, at: time, output: size) { _, _ in image }
+                    var buffer: CVPixelBuffer?
+                    CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, [
+                        kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+                        kCVPixelBufferMetalCompatibilityKey as String: true,
+                    ] as CFDictionary, &buffer)
+                    guard let buffer else { check("scrub", nil); continue }
+                    TimelineCompositor.render(frame, to: buffer, size: size, hdr: false)
+                    check("scrub", FormatCheck.sample(buffer))
+                }
             } else { check("scrub", nil) }
             // Exported larger, so the upscale path is covered too.
             p.width = 1280; p.height = 720

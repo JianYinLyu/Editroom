@@ -138,10 +138,15 @@ enum FormatCheck {
             if CMSampleBufferGetPresentationTimeStamp(s).seconds >= at - 1e-3 { found = s; break }
         }
         guard let s = found, let pb = CMSampleBufferGetImageBuffer(s) else { return nil }
-        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        return sample(pb)
+    }
+
+    static func sample(_ pb: CVPixelBuffer) -> [(Int, Int, Int)]? {
+        guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb), row = CVPixelBufferGetBytesPerRow(pb)
-        let base = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: UInt8.self)
+        guard let base = CVPixelBufferGetBaseAddress(pb)?.assumingMemoryBound(to: UInt8.self) else { return nil }
         return (0..<6).map { i in
             let x = (2 * i + 1) * w / 12, y = h * 3 / 10
             let o = y * row + x * 4
