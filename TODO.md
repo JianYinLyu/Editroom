@@ -2,7 +2,7 @@
 
 ## 將 PipoToy AudioBox 母帶功能整合進 TheOne
 
-**2026-12-16 · P3 即時調音與 P4 一鍵自動調音均已通過使用者實測。音色預設庫已通過整合測試，參考曲匹配已通過使用者試聽。[P5 批次與專輯母帶](Mastering/Reports/P5.md)進入本機測試。**
+**2026-12-16 · P3 即時調音與 P4 一鍵自動調音均已通過使用者實測。音色預設庫已通過整合測試，參考曲匹配已通過使用者試聽。[P5 批次與專輯母帶](Mastering/Reports/P5.md)已通過使用者試聽、批次匯出與成品回放測試。**
 
 [技術規格書](planning/MASTERING_SPEC.md) · [六階段開發路線圖](planning/MASTERING_ROADMAP.md)
 
