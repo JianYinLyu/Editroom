@@ -140,6 +140,28 @@ import AVFoundation
         while exporter.state == .running { try await Task.sleep(nanoseconds: 10_000_000) }
         guard case let .failed(reason) = exporter.state, reason.contains("heavy limiting"),
               try Data(contentsOf: sentinel) == original else { throw MasterFailure.verification }
+        var legacy = Project()
+        legacy.assets = [music]
+        var bed = Clip(trackID: legacy.audioTracks[0].id, kind: .audio, assetID: music.id, start: 0, duration: 4)
+        bed.gainDB = -24
+        legacy.clips = [bed, Clip(trackID: legacy.audioTracks[1].id, kind: .audio, assetID: music.id, start: 2, duration: 0.1)]
+        var normalized = cancelled
+        normalized.loudness = 0 // Impossible for this waveform under the true-peak ceiling.
+        exporter.start(project: legacy, media: media, settings: normalized, url: sentinel)
+        while exporter.state == .running { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .failed = exporter.state, try Data(contentsOf: sentinel) == original else { throw MasterFailure.verification }
+        normalized.loudness = -14
+        exporter.start(project: legacy, media: media, settings: normalized, url: sentinel)
+        exporter.cancel()
+        while exporter.state == .running { try await Task.sleep(for: .milliseconds(10)) }
+        guard exporter.state == .idle, try Data(contentsOf: sentinel) == original else { throw MasterFailure.verification }
+        for format in [ExportSettings.Format.wav, .mp4] {
+            normalized.format = format
+            try await export(legacy, normalized, "transient." + normalized.fileExtension)
+            guard let reached = exporter.reached, abs(reached.lufs + 14) <= 0.2, reached.truePeakDB <= -1 else {
+                throw MasterFailure.verification
+            }
+        }
         try FileManager.default.removeItem(at: sentinel)
         print("Cancellation and conflict preserved destination")
         for depth in WAVDepth.allCases {

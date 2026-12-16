@@ -56,7 +56,8 @@
 ## P6　驗收與回歸（全項）
 
 - [x] 建立 1、4、8 軌純音訊及影音測試。量測冷準備、快取、播放、跳轉、CPU、RSS、匯出及檔案音畫偏移。結果見 [P6 報告](../Mastering/Reports/P6.md)。
-- [ ] 定位四份舊匯出檔的差異及突發音偏離目標的原因，保留舊版對照重跑。
+- [x] 測定限幅後的響度反應並修正校準。[P6 複測紀錄](../Mastering/Reports/P6-followup.md)涵蓋 WAV、MP4、取消與不可達目標。
+- [ ] 四份舊匯出檔的差異已在獨立讀取階段重現，跨次 PCM 一致性、實際聽感與變速定位仍需驗收。
 
 - [x] 擴充 [SelfTest](../Editroom/App/SelfTest.swift) 與 [EqualizerSelfTest](../Editroom/App/EqualizerSelfTest.swift)。沿用應用程式執行檔的 `--selftest <mediaDir> <outDir>` 入口，以隔離輸出目錄保留每輪報告。
 - [ ] 建議以 1、4、8 軌，分別測純音訊與含影片、冷啟與快取命中、連續播放及快速跳轉。記錄機型、OS、輸出裝置、CPU、記憶體、快取用量、掉音、操作延遲及匯出耗時。對照 P1 原版和 P2 首次整合的數據。

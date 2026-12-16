@@ -237,4 +237,17 @@ try check(!MatchAmounts(tone: .nan).valid && !MatchAmounts(stereo: 101).valid, "
 let matchMax = MatchAmounts(tone: 100, dynamics: 100, stereo: 100)
 adjustable.strength = 200
 try check(referenceCurve.apply(adjustable, amounts: matchMax).effectiveTone.valid, "strong reference limits")
+// A 100 ms transient over a much quieter bed used to miss the target by 0.30–0.36 LU.
+let loudBurst = signal(192000) { t in
+    let x = 0.08838 * (pow(10.0, -24.0 / 20) + (t >= 2 && t < 2.1 ? 1 : 0)) * sin(880 * Double.pi * t)
+    return (x, x)
+}
+for cap in [-0.85, -1.0, -1.25] {
+    let calibrated = try OfflineMaster.calibrate(loudBurst, target: -14, ceiling: cap)
+    try check(abs(calibrated.reading.lufs + 14) <= 0.05 && calibrated.passes <= 3, "transient calibration")
+    try check(calibrated.reading.truePeakDB <= cap && calibrated.pcm.count == loudBurst.count, "transient peak and duration")
+}
+var flatResponse = LoudnessCorrection()
+_ = flatResponse.next(gain: 0, level: -22, target: -14)
+try check(flatResponse.next(gain: 1, level: -22, target: -14) == 9, "constant power fallback")
 print("PASS \(checks) checks. Warmth 1 frame, limiter \(PeakLimiter(ceilingDB: -1).latency) frames.")

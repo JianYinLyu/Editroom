@@ -49,7 +49,14 @@ for run in (old, new):
     lines = (run/'selftest.log').read_text().splitlines()
     print(run.name, [line[:90] for line in lines if 'FAIL' in line])
     check('SELFTEST OK' in lines and not any('FAIL' in line for line in lines), run.name + ' stock checks')
-for f in ('edit.wav', 'crossfade.wav', 'ducked.wav', 'loud_14.wav', 'loud_burst.wav',
+# These two deliberately change gain. Verify against the target, not old off-target PCM.
+for ext in ('wav', 'mp4'):
+    name = 'loud_burst.' + ext
+    before, _ = meter(old/'out'/name)
+    after, peak = meter(new/'out'/name)
+    print('CALIBRATION', name, before, after, peak)
+    check(abs(after+14) <= 0.20001 and peak <= -1, name + ' corrected output')
+for f in ('edit.wav', 'crossfade.wav', 'ducked.wav', 'loud_14.wav',
           'tone_0db.wav', 'tone_plus6.wav', 'tone_minus12.wav'):
     a, b = old/'out'/f, new/'out'/f
     same = a.exists() and b.exists() and digest(a, True) == digest(b, True)

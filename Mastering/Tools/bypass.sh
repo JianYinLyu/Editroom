@@ -19,11 +19,35 @@ for mode in baseline candidate; do
   xcodebuild -quiet -project "$root/host/Editroom.xcodeproj" -scheme Editroom -configuration Debug \
     -derivedDataPath "$root/Derived" CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER="local.theone.bypass.$mode" \
     build >"$root/build.log" 2>&1 || { grep 'error:' "$root/build.log" | grep -v 'exit code 0'|head -8; exit 1; }
-  HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Derived/Build/Products/Debug/TheOne.app/Contents/MacOS/TheOne" \
-    --selftest "$run/input" "$root" >"$root/test.log" 2>&1
+  for i in 1 2 3 4 5; do
+    out="$root"
+    if [[ $i != 1 ]]; then
+      out="$root/repeat-$i"
+      mkdir -p "$out"
+    fi
+    HOME="$root/home" CFFIXED_USER_HOME="$root/home" "$root/Derived/Build/Products/Debug/TheOne.app/Contents/MacOS/TheOne" \
+      --selftest "$run/input" "$out" >"$out/test.log" 2>&1
+  done
 done
-shasum -a 256 "$run"/*/*.pcm > "$run/hashes"
-for name in plain eq duck crossfade; do
-  cmp "$run/baseline/$name.pcm" "$run/candidate/$name.pcm"
-  echo "PASS $name"
-done
+shasum -a 256 "$run"/*/*.pcm "$run"/*/repeat-*/*.pcm > "$run/hashes"
+python3 - "$run" <<'CHECK'
+import array
+from pathlib import Path
+import sys
+run = Path(sys.argv[1])
+failed = []
+for name in ('plain', 'eq', 'duck', 'crossfade'):
+    reference = array.array('f', (run/'baseline'/(name+'.pcm')).read_bytes())
+    for mode in ('baseline', 'candidate'):
+        files = list((run/mode).rglob(name+'.pcm'))
+        assert len(files) == 5
+        peak = 0
+        for path in files:
+            actual = array.array('f', path.read_bytes())
+            assert len(actual) == len(reference) == 384000
+            peak = max(peak, max(abs(x-y) for x,y in zip(reference, actual)))
+        print(mode, name, 'peak difference vs first baseline', peak)
+        if peak: failed.append((mode, name))
+if failed:
+    sys.exit('Strict PCM mismatch: ' + str(failed))
+CHECK

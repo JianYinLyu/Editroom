@@ -33,6 +33,7 @@ xcodebuild -quiet -project "$run/host/Editroom.xcodeproj" -scheme Editroom -conf
 # The upstream language assertion expects the English display name for Vietnamese.
 set -- --selftest "$run/input" "$run/out"
 if [[ "$mode" == baseline ]]; then set -- "$@" -AppleLocale en_US -AppleLanguages '(en)'; fi
+if [[ "$mode" == candidate ]]; then export THEONE_REPEAT_FADE=1; fi
 export CFFIXED_USER_HOME="$run/home"
 export HOME="$run/home"
 /usr/bin/time -l "$run/Derived/Build/Products/Release/TheOne.app/Contents/MacOS/TheOne" \

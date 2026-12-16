@@ -148,6 +148,7 @@ enum BatchMaster {
         let start = try mixes.count == 1 ? before[0] : measure(mixes, gap: options.gap)
         var gain = target - start.lufs
         let peak = before.map(\.truePeakDB).max()!
+        var correction = LoudnessCorrection()
         for _ in 0..<3 {
             try Task.checkCancellation()
             let excess = peak + gain - options.ceiling
@@ -179,7 +180,7 @@ enum BatchMaster {
                 return tracks.indices.map { BatchResult(file: waves[$0], before: before[$0], after: after[$0],
                     startLUFS: start.lufs, endLUFS: end.lufs, requested: requested, confirmed: target, gain: gain) }
             }
-            gain += delta
+            gain = correction.next(gain: gain, level: end.lufs, target: target)
         }
         throw BatchProblem.mismatch
     }

@@ -146,48 +146,8 @@ final class Exporter: ObservableObject {
             return
         }
         let wantsAudio = settings.format == .wav || settings.includeAudio
-        if wantsAudio && project.usesMastering {
+        if wantsAudio && (project.usesMastering || settings.loudness != nil) {
             beginMaster(project, media: media, settings: settings, url: url)
-            return
-        }
-        if let target = settings.loudness, wantsAudio,
-           let mix = CompositionBuilder.build(project: project, media: media, renderSize: CGSize(width: 16, height: 16),
-                                              includeVideo: false, includeAudio: true), mix.hasAudio {
-            // As Premiere does: every track turned by the same amount to reach the target, and where that takes
-            // peaks over the ceiling, a true-peak limiter on the way out keeps them under it (issue #24). The mix is
-            // measured again through the limiter, which takes off a little loudness, and that's made up.
-            state = .running
-            measuringCancelled = false
-            let ceiling = Self.ceiling(settings)
-            Task.detached(priority: .userInitiated) {
-                var gain = 0.0
-                // With an equalizer on, the limiter is always there (see `begin`).
-                var limit: Double? = mix.usesEqualizer ? ceiling : nil
-                if let first = LoudnessMeter.measure(mix) {
-                    gain = min(target - first.lufs, 40)
-                    if first.truePeakDB + gain > ceiling || limit != nil {
-                        limit = ceiling
-                        // Where the loud moments carry much of the loudness, limiting them takes some off, and making that
-                        // up gives the limiter more to do: a few rounds settle it (one, for most mixes).
-                        for _ in 0..<4 {
-                            guard let limited = LoudnessMeter.measure(mix, gainDB: gain, limitDB: ceiling) else { break }
-                            let short = target - limited.lufs
-                            gain = min(gain + short, 40)
-                            if abs(short) < 0.1 { break }
-                        }
-                    }
-                }
-                let (g, l) = (gain, limit)
-                await MainActor.run {
-                    guard !self.measuringCancelled else {
-                        self.state = .idle
-                        return
-                    }
-                    // The gain goes on the samples as they're written, not on the tracks' volume, which the mix
-                    // can't take past full.
-                    self.begin(project: project, media: media, settings: settings, url: url, gain: g, limit: l, measure: true)
-                }
-            }
             return
         }
         begin(project: project, media: media, settings: settings, url: url)
@@ -212,7 +172,19 @@ final class Exporter: ObservableObject {
         masterTask = Task { [self] in
             defer { masterTask = nil; job = nil; Upscaler.shared.purge() }
             do {
-                let source = try await media.masterCache.prepare(built, key: key, plan: plan)
+                let source: RenderFile
+                if !project.usesMastering, let target = settings.loudness {
+                    // Capture retimed audio once. Measuring and writing separate AVAssetReader
+                    // runs can produce different samples when pitch preservation is active.
+                    let limit = Self.ceiling(settings)
+                    let work = Task.detached(priority: .userInitiated) {
+                        try MasterRender.normalizedMix(built, target: target, limit: limit)
+                    }
+                    source = try await withTaskCancellationHandler(operation: { try await work.value },
+                                                                    onCancel: { work.cancel() })
+                } else {
+                    source = try await media.masterCache.prepare(built, key: key, plan: plan)
+                }
                 try Task.checkCancellation()
                 progress = 0.45
                 if wav {
@@ -259,7 +231,7 @@ final class Exporter: ObservableObject {
     /// compressed file for the encoder's own overshoot.
     static func ceiling(_ settings: ExportSettings) -> Double { settings.format == .wav ? -1.1 : -1.5 }
 
-    private func begin(project: Project, media: MediaStore, settings: ExportSettings, url: URL, gain: Double = 0, limit: Double? = nil, measure: Bool = false) {
+    private func begin(project: Project, media: MediaStore, settings: ExportSettings, url: URL) {
         progress = 0
         let wav = settings.format == .wav
         let size = settings.renderSize(for: project)
@@ -276,9 +248,9 @@ final class Exporter: ObservableObject {
             return
         }
         // An equalizer can lift peaks past full, so sound that goes through one always goes through the limiter too.
-        let limit = limit ?? (built.usesEqualizer ? Self.ceiling(settings) : nil)
+        let limit = built.usesEqualizer ? Self.ceiling(settings) : nil
         do {
-            let job = try ExportJob(built: built, settings: settings, size: size, fps: project.fps, url: url, gainDB: gain, limitDB: limit)
+            let job = try ExportJob(built: built, settings: settings, size: size, fps: project.fps, url: url, limitDB: limit)
             self.job = job
             state = .running
             job.run(progress: { [weak self] p in
@@ -294,12 +266,6 @@ final class Exporter: ObservableObject {
                     Upscaler.shared.purge()
                     if let error {
                         self.state = (error as? ExportJob.Cancelled) != nil ? .idle : .failed(error.localizedDescription)
-                    } else if measure {
-                        // What the file came out at, to say so (and whether the target was met).
-                        let reached = await Task.detached(priority: .userInitiated) { LoudnessMeter.measure(file: url) }.value
-                        self.reached = reached
-                        self.progress = 1
-                        self.state = .done(url)
                     } else {
                         self.progress = 1
                         self.state = .done(url)
@@ -514,7 +480,7 @@ final class ExportJob {
         return sample
     }
 
-    init(built: BuiltTimeline, settings: ExportSettings, size: CGSize, fps: Double, url: URL, gainDB: Double = 0, limitDB: Double? = nil) throws {
+    init(built: BuiltTimeline, settings: ExportSettings, size: CGSize, fps: Double, url: URL, limitDB: Double? = nil) throws {
         self.url = url
         duration = built.duration
         try? FileManager.default.removeItem(at: url)
@@ -571,9 +537,9 @@ final class ExportJob {
             // of `AVAudioMix` (which clamps at 1.0) is restored cleanly without intermediate integer clipping.
             let boost = built.audioBoost
             if wav && settings.wavDepth == .pcm16 { dither = TPDFDither() }
-            let float = (wav && settings.wavDepth != .pcm24) || limitDB != nil || gainDB != 0 || boost > 1.0001 || built.usesEqualizer
+            let float = (wav && settings.wavDepth != .pcm24) || limitDB != nil || boost > 1.0001 || built.usesEqualizer
             processing = float
-            gain = Float(pow(10, gainDB / 20)) * boost
+            gain = boost
             limiter = limitDB.map { PeakLimiter(ceilingDB: $0) }
             if float {
                 var asbd = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM,

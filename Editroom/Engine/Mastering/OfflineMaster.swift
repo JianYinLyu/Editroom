@@ -63,6 +63,7 @@ enum OfflineMaster {
         guard let initial = measure(pcm) else { throw MasteringError.insufficientSignal }
         var gain = target - initial.lufs
         var extraMargin = 0.0
+        var correction = LoudnessCorrection()
         for pass in 1...3 {
             let scaled = vDSP.multiply(Float(pow(10, gain / 20)), pcm)
             let out = try limit(scaled, ceiling: ceiling - extraMargin)
@@ -72,7 +73,7 @@ enum OfflineMaster {
                 return Final(pcm: out, reading: reading, gainDB: gain, passes: pass)
             }
             if reading.truePeakDB > ceiling { extraMargin += reading.truePeakDB - ceiling + 0.05 }
-            gain += error
+            gain = correction.next(gain: gain, level: reading.lufs, target: target)
         }
         throw MasteringError.targetUnreachable
     }

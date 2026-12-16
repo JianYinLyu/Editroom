@@ -584,7 +584,14 @@ enum SelfTest {
             let pass = shape && power && rolls == 2 && dipped && dipRolls == 1 && unlinked
             log("AUDIO CROSSFADE \(pass ? "OK" : "FAIL") shape=\(shape) power=\(power) rolls=\(rolls) dip=\(dipped) dipRolls=\(dipRolls) unlinked=\(unlinked)")
             ok = ok && pass
-            ok = await export(p, media, s, to: outDir.appendingPathComponent("crossfade.wav")) && ok
+            let crossfade = outDir.appendingPathComponent("crossfade.wav")
+            ok = await export(p, media, s, to: crossfade) && ok
+            if ProcessInfo.processInfo.environment["THEONE_REPEAT_FADE"] == "1" {
+                for run in 2...5 {
+                    let url = outDir.appendingPathComponent("crossfade-\(run).wav")
+                    ok = await export(p, media, s, to: url) && ok
+                }
+            }
         }
         // Voice Isolation on speech with hiss and hum under it (f_speech.wav): its three sounds are made as long as the file
         // and in time with it, and an enhanced export takes the noise out between words and keeps the speech's level.
@@ -1903,7 +1910,7 @@ enum SelfTest {
                 let m = LoudnessMeter.measure(file: url)
                 let length = (try? await AVURLAsset(url: url).load(.duration).seconds) ?? 0
                 // Limited: the burst is held right at the ceiling, not just turned down with everything else.
-                let good = m.map { abs($0.lufs + 14) < 0.6 && $0.truePeakDB <= -0.95 && (!limited || $0.truePeakDB > -2.5) } ?? false
+                let good = m.map { abs($0.lufs + 14) <= 0.2 && $0.truePeakDB <= -1 && (!limited || $0.truePeakDB > -2.5) } ?? false
                 // A WAV is as long as the sound (a picture-only end isn't in it).
                 let sound = p.clips.filter { $0.kind == .audio || $0.kind == .video }.map(\.end).max() ?? p.duration
                 let whole = abs(length - (format == .wav ? sound : p.duration)) < (format == .wav ? 0.002 : 0.05)

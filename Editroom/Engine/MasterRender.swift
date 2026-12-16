@@ -146,9 +146,9 @@ enum MasterRender {
         }
     }
 
-    static func finalize(_ source: RenderFile, into file: RenderFile, gain: Double, ceiling: Double) throws {
+    static func finalize(_ source: RenderFile, into file: RenderFile, gain: Double, ceiling: Double, margin: Double = OfflineMaster.safetyDB) throws {
         let output = try writer(file)
-        var limiter = PeakLimiter(ceilingDB: ceiling - OfflineMaster.safetyDB)
+        var limiter = PeakLimiter(ceilingDB: ceiling - margin)
         var trim = 2 * limiter.latency
         let scale = Float(pow(10, gain / 20))
         func append(_ pcm: [Float]) throws {
@@ -171,24 +171,58 @@ enum MasterRender {
         }
         let mix = RenderFile()
         try sum(built, plan: plan, into: mix)
+        return try calibrate(mix, target: plan.bus.target, ceiling: ceiling, prioritize: plan.prioritizeTarget)
+    }
+
+    /// Loudness-only export retains the original AVAudioMix grouping, EQ and audio duration.
+    /// Never extend its WAV through trailing picture-only time or enable a master preset.
+    static func normalizedMix(_ built: BuiltTimeline, target: Double, limit: Double) throws -> RenderFile {
+        guard (-70...0).contains(target) else { throw MasteringError.invalidSettings }
+        let file = RenderFile()
+        do {
+            let reader = try AVAssetReader(asset: built.composition)
+            guard let mix = EqualizedMix(built, reader: reader), reader.startReading() else {
+                throw reader.error ?? MasterFailure.source
+            }
+            defer { reader.cancelReading() }
+            let output = try writer(file)
+            var remaining = Int((built.duration * 48000).rounded()) * 2
+            while let block = autoreleasepool(invoking: { mix.next() }) {
+                try Task.checkCancellation()
+                let count = min(block.count, remaining)
+                if count > 0 {
+                    try write(vDSP.multiply(built.audioBoost, Array(block.prefix(count))), to: output)
+                    remaining -= count
+                }
+            }
+            if let error = mix.failure ?? reader.error { throw error }
+            guard reader.status == .completed, output.length > 0 else { throw MasterFailure.source }
+        }
+        return try calibrate(file, target: target, ceiling: -1, prioritize: true, margin: -1 - limit, maxGain: 40)
+    }
+
+    private static func calibrate(_ mix: RenderFile, target: Double?, ceiling: Double, prioritize: Bool,
+                                  margin: Double = OfflineMaster.safetyDB, maxGain: Double = .infinity) throws -> RenderFile {
         try Task.checkCancellation()
         var gain = 0.0
-        if let target = plan.bus.target {
+        if let target {
             guard let level = LoudnessMeter.measure(file: mix.url) else { throw MasteringError.insufficientSignal }
-            gain = target - level.lufs
+            gain = min(target - level.lufs, maxGain)
             let excess = level.truePeakDB + gain - ceiling
-            if excess > 6 && !plan.prioritizeTarget { throw MasterFailure.conflict(target, target - excess + 6) }
+            if excess > 6 && !prioritize { throw MasterFailure.conflict(target, target - excess + 6) }
         }
+        var correction = LoudnessCorrection()
         for _ in 1...3 {
             try Task.checkCancellation()
             let result = RenderFile()
             result.calibration = Float(pow(10, gain / 20))
-            try finalize(mix, into: result, gain: gain, ceiling: ceiling)
-            guard let target = plan.bus.target else { return result }
+            try finalize(mix, into: result, gain: gain, ceiling: ceiling, margin: margin)
+            guard let target else { return result }
             guard let level = LoudnessMeter.measure(file: result.url) else { throw MasteringError.insufficientSignal }
-            let delta = target - level.lufs
-            if abs(delta) <= 0.2 && level.truePeakDB <= ceiling { return result }
-            gain += delta
+            if abs(target - level.lufs) <= 0.2 && level.truePeakDB <= ceiling { return result }
+            let next = min(maxGain, correction.next(gain: gain, level: level.lufs, target: target))
+            guard abs(next - gain) > 0.0001 else { break }
+            gain = next
         }
         throw MasteringError.targetUnreachable
     }
